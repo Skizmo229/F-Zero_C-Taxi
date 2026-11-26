@@ -1,0 +1,17 @@
+# The original game (not ours to share): the build reads it from the zip
+*.zip
+*.smc
+*.sfc
+rom_orig/
+
+# The emulator (a downloaded program)
+Mesen.exe
+
+# Build output and previews: python tools/build.py makes them
+out/
+
+__pycache__/
+*.pyc
+
+# Third-party transcriptions the songs are arranged from (kept locally)
+MIDI/
