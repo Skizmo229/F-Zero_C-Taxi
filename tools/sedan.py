@@ -40,6 +40,7 @@ player's pictures read it:
 """
 import colorsys
 import os
+import sys
 
 import numpy as np
 from PIL import Image
@@ -51,7 +52,9 @@ ROOT = os.path.dirname(HERE)
 
 NAME = "sedan"
 BANK = 0x1C                     # its race tiles, views, icons (a copy of bank $08, redrawn)
-VIEW_BANKS = (0x1D, 0x1E)       # its car-select views, normal and pre-mirrored (taxi_gfx.write_view_banks)
+VIEW_BANKS = (0x1D, 0x1E)       # its views, normal and pre-mirrored (taxi_gfx.write_view_banks):
+                                # the player's machine in a race (as at the finish)
+MENU_BANKS = (0x36, 0x37)       # its car-select spin's views, the same two
 DATA = 0x1F8000                 # bank $1F: the rest (below)
 # its drift tiles (0x200): where the drift loader (taxi_gfx) finds car "0x20" (DRIFT_TILES +
 # 0x200 * index, bank $13)
@@ -140,7 +143,7 @@ def quantize(img):
 
 def register():
     g.EXTRA_CARS[NAME] = dict(
-        bank=BANK, view_banks=VIEW_BANKS, palette=hue_palette(BASE_HUE), quantize=quantize,
+        bank=BANK, view_banks=VIEW_BANKS, menu_banks=MENU_BANKS, palette=hue_palette(BASE_HUE), quantize=quantize,
         driver=False, drift=g._rom_addr(DRIFT), jump=g._rom_addr(JUMP),
         race_pal=g._rom_addr(RACE_PAL), menu_pal=g._rom_addr(MENU_PAL))
 
@@ -722,25 +725,25 @@ def program(next_nmi, view_bank_code, get_car):
     # yespos (8-bit): X = the row's YES/NO position index (the second page's: the fourth's screen)
     a += ["yespos:", ("LDA", "dp", 0x5A), ("CMP", "imm", 0x04), ("BCC", "ypok"), ("LDA", "imm", 0x03),
           "ypok:", ("ASL A",), ("TAX",), ("RTL",)]
-    # viewbank (as taxi_gfx's, DB = $02): the sedan's car-select views on the menus
-    a += ["viewbank:", ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE), ("BNE", "vbpk"),
-          ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BNE", "vbdo"),
-          ("LDA", "imm", dinitial.VIEW_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", "vbset2"),
-          ("LDA", "imm", dinitial.VIEW_BANKS[0]),
-          "vbset2:", ("STA", "long", 0x7E0AF0), ("RTL",),
-          "vbdo:", ("JML", "long", view_bank_code),
-          "vbpk:", ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BNE", "vbbk"),
-          ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BNE", "vborig"),
-          ("LDA", "imm", biebar.VIEW_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", "vbset"),
-          ("LDA", "imm", biebar.VIEW_BANKS[0]), ("BRA", "vbset"),
-          "vbbk:", ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BNE", "vbsed"),
-          ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BNE", "vborig"),
-          ("LDA", "imm", bike.VIEW_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", "vbset"),
-          ("LDA", "imm", bike.VIEW_BANKS[0]), ("BRA", "vbset"),
-          "vbsed:", ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BNE", "vborig"),
-          ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BNE", "vborig"),
-          ("LDA", "imm", VIEW_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", "vbset"),
-          ("LDA", "imm", VIEW_BANKS[0]),
+    # viewbank (as taxi_gfx's, DB = $02): the bank of a machine's views. With an extra car
+    # chosen: on the menus ($54 = 1) its menu banks (the spin); in a race, for the player's own
+    # machine (car 0: the extra cars ride on Axel's, and the rivals are the other three), its
+    # view banks (the finish draws the player's car with them); any other machine is a taxi.
+    # Normal or pre-mirrored by the flip flag $24, as taxi_gfx's.
+    extras = [(DINITIAL, DINITIAL_VALUE, dinitial), (BIEBAR, BIEBAR_VALUE, biebar),
+              (BIKE, BIKE_VALUE, bike), (SEDAN, SEDAN_VALUE, sys.modules[__name__])]
+    a += ["viewbank:"]
+    for k, (flag, value, m) in enumerate(extras):
+        a += [("LDA", "long", flag), ("CMP", "imm", value), ("BNE", f"vbx{k}"),
+              ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BEQ", f"vbm{k}"),
+              ("LDA", "longx", 0x7E1131), ("BEQ", f"vbr{k}"), ("JMP", "abs", "vbtx"),
+              f"vbr{k}:", ("LDA", "imm", m.VIEW_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", f"vbs{k}"),
+              ("LDA", "imm", m.VIEW_BANKS[0]), ("BRA", f"vbs{k}"),
+              f"vbm{k}:", ("LDA", "imm", m.MENU_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", f"vbs{k}"),
+              ("LDA", "imm", m.MENU_BANKS[0]),
+              f"vbs{k}:", ("STA", "long", 0x7E0AF0), ("RTL",),
+              f"vbx{k}:"]
+    a += [("JMP", "abs", "vborig"),
           "vbset:", ("STA", "long", 0x7E0AF0), ("RTL",),
           # a taxi: on the menus its menu banks (the spin at one scale, taxi_gfx.MENU_BANK;
           # flipped: MENU_FLIP_BANK, as the race's)

@@ -18,7 +18,8 @@ import taxi_gfx as g
 
 NAME = "dinitial"
 BANK = 0x28                     # its race tiles, views, icons (a copy of bank $08, redrawn)
-VIEW_BANKS = (0x29, 0x2A)       # its car-select views, normal and pre-mirrored
+VIEW_BANKS = (0x29, 0x2A)       # its views (the player's machine in a race, as at the finish), normal and pre-mirrored
+MENU_BANKS = (0x3C, 0x3D)       # its car-select spin's views (taxi_gfx.spin_rgba), the same two
 DATA = 0x2B8000                 # bank $2B: the rest
 DRIFT_INDEX = 0x07              # its drift tiles: DRIFT_TILES + 0x200 * index ($13:8E00)
 DRIFT = g.DRIFT_TILES + 0x200 * DRIFT_INDEX
@@ -49,7 +50,7 @@ def _tail(r, gr, b):
 
 def register():
     global _palette
-    entry = dict(bank=BANK, view_banks=VIEW_BANKS, palette=None, quantize=_quantize,
+    entry = dict(bank=BANK, view_banks=VIEW_BANKS, menu_banks=MENU_BANKS, palette=None, quantize=_quantize,
                  driver=False, tail=_tail, drift=g._rom_addr(DRIFT), jump=g._rom_addr(JUMP),
                  race_pal=g._rom_addr(RACE_PAL), menu_pal=g._rom_addr(MENU_PAL))
     g.EXTRA_CARS[NAME] = entry

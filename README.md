@@ -432,8 +432,15 @@ driver at all (at 16x16 he was only a dark smudge; the user's pick). (Before, th
   (the near bumper from behind, the wheels from the side) it bobbed. In the taxis' menu banks: `$2E`-`$31` as
   seen, `$32`-`$35` turned right and mirrored (copies of the view banks with views 0-12
   redrawn). The view-bank routine (`sedan.py`'s, in front of `$13:8D00`) picks them on the
-  menus (`$54` = 1); in a race (`$54` = 2) the rivals keep theirs. The extra cars' view banks
-  are only read on the menus, so their views 0-12 are redrawn in place.
+  menus (`$54` = 1); in a race (`$54` = 2) the rivals keep theirs. The extra cars have menu
+  banks of their own too (the sedan `$36`/`$37`, the bike `$38`/`$39`, Bie-Bar `$3A`/`$3B`,
+  Dinitial `$3C`/`$3D`; `menu_banks` in `taxi_gfx.EXTRA_CARS`).
+- At the finish the camera pulls away and the game draws the player's car with the rivals'
+  routine, from the views. An extra car's views were only picked on the menus, so after the
+  finish it showed as Axel's Cadillac (the car it rides on) in its own colours. The view-bank
+  routine now also gives an extra car's views (its view banks, drawn as the rivals' are) to
+  the player's own machine in a race: car 0 (`$1131,X`), which with an extra car chosen is
+  never a rival (they're the other three taxis).
   The views in the car's own bank stay for the list icons and the lives icon, which read them
   directly. The jump view is still a mirrored half with him centred; the lives icon has no
   driver.
@@ -817,8 +824,8 @@ are one BG tile (`$1AF`, after the sedan's dim icon; ▲ is it flipped) in the m
 in BG1, the list's frame, which is opaque outside the list (▼ in row 25, under the bottom
 row's highlighted car; ▲ in row 4). The swap
 fills its vblank with the panel and its tiles, so the arrows change the next frame. The race
-start's tiles, lives icon, jump view and drift tiles, and the car-select views, read the flag
-as they read the sedan's.
+start's tiles, lives icon, jump view and drift tiles, and the views (the car select's spin;
+its own car after the finish), read the flag as they read the sedan's.
 
 **Its handling** (`tools/sedan_stats.py`): every value is the worst of the five vehicles' (the
 sedan's average is never the worst): the least top speed, steering and turn rate (`$17`, added
@@ -877,7 +884,7 @@ round her lips. Its tail lights' marker is blue, not magenta, as the paint is pi
 
 **Graphics** (`tools/biebar.py`): the taxis' pipeline as an extra car, with a driver sprite
 this time (Gena, in its bank's tiles 160, 192 and 206). Banks $24 (race tiles, views, icons,
-lives), $25-$26 (car-select views), $27 (the rest); its drift tiles at `$13:9A00`. Its
+lives), $25-$26 (its views; the spin's in $3A-$3B), $27 (the rest); its drift tiles at `$13:9A00`. Its
 palette: 13 colours fitted to its pictures and a fixed blonde (her hair is a few pixels, and
 the fit alone lost it). Gena sits a pixel or two lower than Axel, so she has a fifth table in
 the driver sprite's placements (`$13:8CB8`); the driver routine's car read (`$12:E14E`, which
@@ -939,7 +946,7 @@ second page's set are at `$7E:FFC0`-`$FFC2`: they'd first gone in `$FFD8`-`$FFDA
 `options.py`'s cursor table.)
 
 **Graphics** (`tools/dinitial.py`): the pipeline as an extra car, like the bike's. Banks $28
-(race tiles, views, icons, lives), $29-$2A (car-select views), $2B (the rest); its drift tiles
+(race tiles, views, icons, lives), $29-$2A (its views; the spin's in $3C-$3D), $2B (the rest); its drift tiles
 at `$13:8E00`; its palette fitted to its pictures (14 colours). The car select's second-page
 screens are in bank $2C now, and the sedan's code moved to `$2D:8000` (with four extra cars
 it outgrew `$13:C200`; the title's call to it moved with it).

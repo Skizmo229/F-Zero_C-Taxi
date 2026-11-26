@@ -604,8 +604,8 @@ def rival_rgba(angle, flat=1.0, box=(48, 32), min_h=22, right=False, full_ends=F
 # pre-mirrored set (as the race's, FLIP_BANK), so both sets are redrawn. The taxis' spin views
 # are in banks of their own (MENU_BANK + car and MENU_FLIP_BANK + car: copies of the car's two
 # view banks with views 0-12 redrawn), which sedan.py's view-bank routine picks on the menus
-# ($54 = 1); an extra car's view banks are only read on the menus, so its views 0-12 are
-# redrawn in place.
+# ($54 = 1); an extra car's are its menu_banks (EXTRA_CARS), its view_banks being the race's
+# (the player's own machine, drawn by the rival routine after the finish).
 SPIN_VIEWS = 13
 SPIN_STRETCH = 1.3
 MENU_BANK = 0x2E                            # banks $2E-$31
@@ -818,15 +818,17 @@ def write_view_banks(rom, table):
         bank = EXTRA_CARS[CAR]["view_banks"][right] if CAR in EXTRA_CARS else base + CAR
         dst = lorom(bank, 0x8000)
         assert set(rom[dst:dst + 0x8000]) == {0xFF}, f"bank ${bank:02X} not free"
-        write_rivals(rom, bank=bank, right=right, table=table, full_ends=True, spin=CAR in EXTRA_CARS)
+        write_rivals(rom, bank=bank, right=right, table=table, full_ends=True)
         write_small_views(rom, bank=bank, right=right, table=table, full_ends=True)
-    if CAR in EXTRA_CARS:
-        return
     for base, menu, right in ((VIEW_BANK, MENU_BANK, False), (FLIP_BANK, MENU_FLIP_BANK, True)):
-        src, dst = lorom(base + CAR, 0x8000), lorom(menu + CAR, 0x8000)   # the taxi's menu banks
-        assert set(rom[dst:dst + 0x8000]) == {0xFF}, f"bank ${menu + CAR:02X} not free"
-        rom[dst:dst + 0x8000] = rom[src:src + 0x8000]
-        write_rivals(rom, bank=menu + CAR, right=right, table=table, full_ends=True, spin=True)
+        if CAR in EXTRA_CARS:
+            src, dst = EXTRA_CARS[CAR]["view_banks"][right], EXTRA_CARS[CAR]["menu_banks"][right]
+        else:
+            src, dst = base + CAR, menu + CAR
+        s, d = lorom(src, 0x8000), lorom(dst, 0x8000)                # the menu banks
+        assert set(rom[d:d + 0x8000]) == {0xFF}, f"bank ${dst:02X} not free"
+        rom[d:d + 0x8000] = rom[s:s + 0x8000]
+        write_rivals(rom, bank=dst, right=right, table=table, full_ends=True, spin=True)
 
 
 def write_view_hooks(rom):
