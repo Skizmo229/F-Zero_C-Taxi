@@ -603,6 +603,17 @@ from the frame counter and the three palettes take it and the hues a third and t
 the way round. Checked in Mesen: the palettes hold through a race and differ between races.
 Not seen on an actual traffic car in Mesen (none came close in the runs).
 
+**The three colours take turns.** The game spawns the generic cars as the race goes, into
+whatever machine slot is free, and gave each the low bit of a countdown (`$10BE`) as its
+palette: 0, 1, 0, 1, so mostly two colours, every other car alike (palette 2 only came with an
+occasional kind of car, `$00:E1BE`; 3 is another kind's). Its two spawn paths (`$00:E090`,
+`$E19C`: ASL, STA `$0C41,X`, the machine's palette) now call `sedan.py`'s `trafpal`, which
+gives a generic car the next of 0, 1, 2 from a counter of its own (`$7E:FFC3`), so consecutive
+cars never match and a colour comes back every third car. Three palettes is the limit (the
+cars are 3 bits a pixel, palette 3 is in use in a race and 4-7 are the four racers'). The rival
+taxis' respawns use the same store with their own palettes (4-7), which are kept. Checked in
+Mesen: a Knight league race's spawns took 0, 1, 2, 0, 1, 2, and the rival taxis kept 5-7.
+
 **The endings and the records:** the Master ending flies the sedan from above, paint
 cycling, and signs off FROM ALL FOUR DRIVERS. The Expert credits show it on the left. Its
 best times show a red sedan on the Records screen (see "The endings and the records" below).

@@ -224,6 +224,15 @@ SPEED_SHIFT = 3
 # three palettes take it and the hues a third and two thirds of the way round from it. Their
 # paint, entries 4 (light) and 5 (shaded), comes from HUE_TABLE's entries 3 and 5.
 TRAFFIC_ENTRIES = ((4, 3), (5, 5))
+# Which palette a generic car gets: the game spawns them as the race goes and gave each the
+# low bit of a countdown ($10BE), so they alternated 0, 1, 0, 1 (2 only for an occasional
+# kind, $00:E1BE; 3 is another kind's, $E1D5). Its two spawn paths now take the next of 0, 1, 2
+# from a counter of their own (TRAFFIC_CYCLE), so all three colours come round in turn and two
+# cars spawned one after the other never match. (The rival taxis' spawns share the store and
+# keep their own palettes, 4-7.)
+TRAFFIC_CYCLE = 0x7EFFC3
+HOOK_TRAFFIC_PAL = [(0x00, 0xE090, bytes.fromhex("0a9d410c")),     # ASL; STA $0C41,x
+                    (0x00, 0xE19C, bytes.fromhex("0a9d410c"))]
 CHEAT_CODE = [0x20, 0x10] * 3   # L, R, L, R, L, R ($67: L $20, R $10)
 
 # Where the race start reads the car for the player's graphics ($52 stays Axel's: handling):
@@ -763,6 +772,14 @@ def program(next_nmi, view_bank_code, get_car):
           "cleok:", ("LDA", "long", EXPERT), ("ORA", "longx", "bits"), ("STA", "long", EXPERT),
           ("EOR", "imm", 0xFF), ("STA", "long", EXPERT_CHECK),
           "cldone:", ("PLP",), ("LDA", "dp", 0x57), ("CMP", "imm", 0x02), ("JML", "long", 0x839BA3)]
+    # trafpal (8-bit, X the machine; as ASL / STA $0C41,x at the spawns): the next palette
+    # (A is the game's choice: 0 or 1 for a generic car; a rival taxi comes here too, with 4-7,
+    # its own palette, which is kept)
+    a += ["trafpal:", ("CMP", "imm", 0x04), ("BCC", "tfgen"),
+          ("ASL A",), ("STA", "longx", 0x7E0C41), ("RTL",),
+          "tfgen:", ("LDA", "long", TRAFFIC_CYCLE), ("INC A",), ("CMP", "imm", 0x03), ("BCC", "tfok"),
+          ("LDA", "imm", 0x00),
+          "tfok:", ("STA", "long", TRAFFIC_CYCLE), ("ASL A",), ("STA", "longx", 0x7E0C41), ("RTL",)]
     # drvcar (8-bit, as attract_demo's car reader in the driver sprite's routine): the driver's
     # table, 4 for Bie-Bar (Gena; taxi_gfx.DRIVER_EXTRA)
     a += ["drvcar:", ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BNE", "dvo"),
@@ -1078,6 +1095,8 @@ def apply(rom, log=print):
     # the Master ending
     _hook(rom, HOOK_MASTER, jml("master") + bytes([0xEA] * 4))
     _hook(rom, HOOK_CLEARED, jml("cleared"))
+    for h in HOOK_TRAFFIC_PAL:                  # the generic cars' palettes in turn
+        _hook(rom, h, jsl("trafpal"))
     # the driver sprite's car: Bie-Bar's table (the reader's JSL, then AND #3 -> #7)
     _hook(rom, (0x12, 0xE14E, bytes([0x22]) + get_car.to_bytes(3, "little") + bytes.fromhex("2903")),
           jsl("drvcar") + bytes.fromhex("2907"))
