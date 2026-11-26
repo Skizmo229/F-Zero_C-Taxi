@@ -1,8 +1,8 @@
 """Dinitial: an AE86 Trueno, white over black (a downloaded OBJ model: ct_models.OBJ_CARS), an
 eighth car, unlocked by winning all three leagues on Expert or harder (or with the sedan), on
 the car select's second page between Bie-Bar and the sedan (sedan.py has the code: the car
-select, the race hooks, its palette). A drift car: the best steering and turn rate of every
-vehicle, the most slide, the lightest, low power and a 445 km/h top speed (sedan_stats.py).
+select, the race hooks, its palette). A drift car: wide turns (the lowest turn rate of the
+four) with the most slide, the lightest, low power and a 445 km/h top speed (sedan_stats.py).
 
 Graphics: through taxi_gfx's pipeline as an extra car, like the bike (taxi_gfx.EXTRA_CARS);
 its tail lights' lenses are drawn in a blue marker and become entry 7, which the game pulses:

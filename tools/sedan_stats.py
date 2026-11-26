@@ -114,11 +114,13 @@ def pinks(rom):
                  "spd": (curves["spd"][0], curves["spd"][0][GUS])}
 
 
-# Dinitial, the drift car: Axel's car's values but the best steering and turn rate of every
-# vehicle, the most slide, the shortest steering lockout, the lightest in a bump (the least
-# push given, the most taken) and a top speed of DINI_KMH; Axel's curves.
+# Dinitial, the drift car: Axel's car's values (his steering too) but wide turns, the lowest
+# turn rate of the four (B.D. Joe's), with the most slide, the shortest steering lockout, the
+# lightest in a bump (the least push given, the most taken) and a top speed of DINI_KMH;
+# Axel's curves. (The turn rate is what's added to the heading each frame: low, the car swings
+# wide and slides through the corner.)
 DINI_KMH, DINI_TOP = 445, 2200
-DINI_BEST = {0xFAA9: max, 0xFAAD: max, 0xFA89: max, 0xFA8D: max, 0xFA85: max, 0xFAED: min,
+DINI_BEST = {0xFA89: min, 0xFA8D: min, 0xFA85: max, 0xFAED: min,
              0xFAE5: min, 0xFADD: max}
 
 

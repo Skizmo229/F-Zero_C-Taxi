@@ -915,7 +915,8 @@ Not checked: practice mode with it, a real league win, and how its handling feel
 An eighth car, Dinitial: an AE86 Trueno, white over black, from a downloaded model (the
 `toyota-corolla-ae86-super-drift-3d` folder: an OBJ and its texture in a zip; the texture
 carries its author's mark, RUMBLESUSHI 3D; the download came without a licence file). A drift
-car: quick in corners, slow on the straights (`out/dinitial_ingame.png`).
+car: it swings wide and slides through the corners, and it's slow on the straights
+(`out/dinitial_ingame.png`).
 
 **Unlocking it:** win all three leagues on Expert or Master (or unlock the sedan). The
 ending's first step also sets the league's bit in a save byte of its own (`$70:0204`, with its
@@ -943,10 +944,12 @@ at `$13:8E00`; its palette fitted to its pictures (14 colours). The car select's
 screens are in bank $2C now, and the sedan's code moved to `$2D:8000` (with four extra cars
 it outgrew `$13:C200`; the title's call to it moved with it).
 
-**Its handling** (`tools/sedan_stats.py`): Axel's car's values but the best steering and
-turn rate of every vehicle, the most slide, the shortest steering lockout (`$0D20`), the least
-push given and the most taken in a bump (the lightest), a top speed of 2200 (445 km/h), and
-Axel's curves. Its rows follow Bie-Bar's in the curve copies.
+**Its handling** (`tools/sedan_stats.py`): Axel's car's values (his steering too) but wide
+turns: the lowest turn rate of the four (B.D. Joe's, `$17` 20 slow / 10 fast against Axel's
+25 / 15), with the most slide, the shortest steering lockout (`$0D20`), the least push given
+and the most taken in a bump (the lightest), a top speed of 2200 (445 km/h), and Axel's
+curves. (It first had the best steering and turn rate of every vehicle: it cornered tight,
+the opposite of a drift.) Its rows follow Bie-Bar's in the curve copies.
 
 **The endings and records:** the Master flyover flies it from above and signs off FROM THE
 DINITIAL DRIVER; the Expert credits show it; a Dinitial record has car bits 3 (`$B0`), and
