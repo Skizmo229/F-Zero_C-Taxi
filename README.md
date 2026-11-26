@@ -15,6 +15,17 @@ Line** and **Inner Logic**. The title screen plays **Change the World**.
   zip here, All I Want's MIDI from `C:/Projects/music/aiw/Alliwant.mid` and the other four
   from `MIDI/`).
 
+## Screenshots
+
+From the build in Mesen (`screenshots/`, 3x): the title, the car select, and the four taxis
+from behind on Mute City I.
+
+| | |
+|---|---|
+| ![Title](screenshots/1_title.png) | ![Car select](screenshots/2_car_select.png) |
+| ![Axel](screenshots/3_axel_behind.png) | ![B.D. Joe](screenshots/4_bd_joe_behind.png) |
+| ![Gena](screenshots/5_gena_behind.png) | ![Gus](screenshots/6_gus_behind.png) |
+
 ## Options
 
 The title menu is GRAND PRIX / PRACTICE / **OPTIONS**, at the game's own rows. Start, A or B
