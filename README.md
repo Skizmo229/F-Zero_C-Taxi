@@ -13,15 +13,50 @@ Line** and **Inner Logic**. The title screen plays **Change the World**.
   zip here, All I Want's MIDI from `C:/Projects/music/aiw/Alliwant.mid` and the other four
   from `MIDI/`).
 
+## Options
+
+The title menu is GRAND PRIX / PRACTICE / **OPTIONS**, at the game's own rows. Start, A or B
+on OPTIONS opens a page with three items; **B** goes back:
+
+- **SOUND TEST nn**, with the track's name under it (below).
+- **SFX VOLUME**, eight steps (below).
+- **ENGINE**: left lowers the engines' pitch an octave, right raises it back, down to three
+  octaves below the game's own. It starts two octaves down. The four-segment slider is full at normal pitch and loses a
+  segment per octave. It applies to every car's engine (yours and the rivals', on the grid,
+  in the race and on the car select) and lasts until power-off, like SFX VOLUME. Each
+  change plays a second of the car select's engine rev at the new pitch (B cuts it short).
+
+How: `tools/options.py` runs at the start of each title frame, before the menu reads the pad,
+and edits that frame's presses (opening and leaving the page, no Up past SOUND TEST, no
+Select), and at the end, where it puts each page's sprites in place. OPTIONS is spelled
+with the title font's own letters. ENGINE borrows the (C) line's sprites, and its slider
+borrows GRAND PRIX's, while the page shows. The menu's cursor keeps the game's item numbers
+(0-1 on the main page, 2-4 on the options page, where item 2 is SOUND TEST instead of
+OPTIONS).
+
+The text in the race HUD's font (the track's number and name, SFX VOLUME, ENGINE) and the
+sliders now use sprite palettes 6 and 7 (7 when chosen), which nothing on the title uses once
+the menu is up: the menu's greens with a black shadow. In the menu's own palette that
+font's shadow colour is white, which gave the letters a white border.
+
+The engines: every voice's pitch goes through one routine in the sound driver ($0A23), and
+the engines are the voices playing sample $28. The driver now shifts those voices' pitch
+right by the octave count, which the title sends on port 0 as $F1-$F4, as SFX VOLUME sends
+its level. The preview rev is the car select's own: port 1 gets $80 plus a climbing level
+each frame (the first second of the levels the car select sends), then $FE, which stops
+the engine voice. Checked in Mesen: the rev plays at the new octave and stops, and at two octaves down the engines' pitch is a quarter of the
+normal run's, frame for frame, on the grid and in the race, and the countdown and the music
+are untouched. Not heard yet.
+
 ## Sound test
 
-The title menu has a third line, **SOUND TEST nn**, with the track's name under it. Put the
-cursor on it, pick a track with left/right, and press Start (or A, B) to play it; the menu
-stays up, and you can go back up to GRAND PRIX or PRACTICE. **X** steps through three views:
+On the options page, the first line is **SOUND TEST nn**, with the track's name under it.
+Pick a track with left/right, and press Start or A to play it; the page stays up, and B goes
+back to the main menu (the track keeps playing). **X** steps through three views:
 the menu, the menu with the background (track and sky) off for a black screen behind the
 scopes, and a screen of nothing but the five scopes, full width, with the track's name
 centred under them (`out/sound_test_big.png`); then back to the menu. Left/right and Start
-still work on that screen; up or down (leaving the line) goes back to the menu. It takes the
+still work on that screen; down (leaving the line) or B goes back to the menu. It takes the
 place of RECORDS (the game only shows RECORDS once saved records exist), so the records
 screen isn't reachable from the title any more.
 
@@ -90,23 +125,15 @@ plays its song on voices 0-4 and its engine and effects on 5-6.
 
 ## SFX volume
 
-The title menu has a fourth item, SFX VOLUME, under SOUND TEST. It has a slider of eight
-steps:
+On the options page, SFX VOLUME is under SOUND TEST. It has a slider of eight steps:
 - **Left/right** move the slider, which starts full. Each step plays the menu's confirm
   sound at the new level.
 - **What it changes:** every sound effect (the menus' sounds, the engines, the countdown,
   the race's effects). The music isn't touched.
 - **How long it lasts:** until the next power-on or reset.
 
-To make room, the rows moved:
-
-| Row | Was | Now |
-|---|---|---|
-| PRACTICE | 128 | 124 |
-| SOUND TEST | 152 | 144 |
-| The track's name | 172 | 162 |
-| SFX VOLUME | - | 180 |
-| (C) 1990, 1991 Nintendo | 192 | 204 |
+The options page's rows: SOUND TEST 104, the track's name 122, SFX VOLUME 144, ENGINE 166.
+(Before the options page, all of it shared the main menu and its rows were squeezed.)
 
 `tools/sfx_volume.py` has the details:
 - **Driver:** every voice-volume write goes through `$0A39`, which now scales a sound effect's
@@ -508,6 +535,13 @@ palette 4, and the driver's and smoke's placement (the routines for those ask th
 while it runs). Checked in Mesen: four demos in a row show the four taxis on the identical
 run, and a Grand Prix with Axel after B.D. Joe's demo has Axel's colours.
 
+The turns used to show Axel's taxi: the turn and slide poses use small pieces outside the
+main block (the car bank's 2- and 6-tile pieces at $FC00-$FF40, and the drift's tiles at
+$13:8000), which the demo never uploaded, so the ones boot left (Axel's) stayed. The demo's
+NMI now uploads them for its car on the frame after the main block (two steps, so one
+vblank isn't overloaded), and the sedan's drift hook asks the demo's car too. Checked in
+Mesen: in B.D. Joe's and Gus's demos every one of those tiles matches a real race with them.
+
 ## The unlockable sedan
 
 A fifth car: Crazy Taxi's traffic sedan, its paint going through every hue (48 steps, about
@@ -559,8 +593,10 @@ from the frame counter and the three palettes take it and the hues a third and t
 the way round. Checked in Mesen: the palettes hold through a race and differ between races.
 Not seen on an actual traffic car in Mesen (none came close in the runs).
 
-Not checked: the Master ending's flyover and the Expert credits show Axel's taxi for the
-sedan (they draw car 0).
+**The endings:** the Master ending's flyover shows the sedan from above, paint cycling
+(see "The Master ending's flyover" below). The Expert ending (`$03:9BB0`) hides every
+sprite and shows only the staff credits' text, so no car is drawn for any machine (checked
+in Mesen with the sedan: no car sprites from the credits' start).
 
 ### The sedan's stats
 
@@ -583,6 +619,38 @@ Checked in Mesen: the four taxis' speed, power and curve offsets in a straight r
 original game's frame for frame (B.D. Joe's run had one extra lag frame near the start, then
 the same values); the sedan's acceleration sits between the four; the sedan's panel, Gus's
 panel after it, and back again. Not checked by hand: the feel in a real race.
+
+## The Master ending's flyover
+
+After the Master class, the ending flies your car over the course, seen from above. It now
+shows the taxi you drove, or the sedan, each drawn from above (`out/flyover_ingame.png`: Axel,
+B.D. Joe, Gena, Gus and the sedan in Mesen; `out/flyover_views.png`: the five sprites).
+
+**What was wrong:** the ending saves the car in `$0F51` and sets `$52` to 0 (`$03:9CB2`),
+then draws a 16x24 sprite (three 8x8 tiles and their mirror) from sprite tile 256 + 3 x car,
+in palette 4 + car (`$00:F4E9`). The original game kept the four machines' overhead pictures
+there: car 0's and 1's in the car bank's pieces at `$FD40` (uploaded at the race start), cars
+2's and 3's left from the boot. The hack draws the taxis' slide pose into those pieces, so
+Axel and the sedan flew as a piece of the slide pose, and the other three as the Golden Fox
+or Fire Stingray seen from above, in a taxi's colours.
+
+**How:** `tools/flyover.py`. Each car is rendered straight down from the Crazy Taxi model,
+without the driver (`python tools/flyover.py render` -> `overhead_views.png`, which the build
+reads), squeezed to 12x24 (the length by 1.5) and drawn in the car's own palette; the sedan in
+its paint shades, so it cycles as in a race. During the flyover the NMI uploads the driven
+car's three tiles (96 bytes, at `$13:D000` after the code) to where the game looks, every
+frame. The flyover is told apart by `$54` = 2, `$58` = 1 and a flag (`$7E:FFDD`) that the
+Master ending's start sets and the car select and the title's init clear. The attract demo
+also has `$58` = 1, and the ending goes back through the Records menu without the title's
+init, so the demo's own flag excludes it too.
+
+Checked in Mesen (the ending forced in a Knight league race, Master class):
+- **The flyover:** with each taxi, and with the sedan, it shows that car, in its colours.
+- **The flag:** it's still set on the Records menu after the ending.
+- **The attract demo:** run with the flag forced on, its slide-pose pieces in VRAM matched
+  the demo taxi's all through, and the title cleared the flag after it.
+
+Not checked: a real Master win (the ending was forced), and leaving the Records menu.
 
 ## The rivals sit on their shadows
 
@@ -629,7 +697,9 @@ pixels below the taxi's bottom edge, and the count of blank lines before it (43)
   an NMI hook).
 - `tools/practice_music.py`: practice's song pick (code at $13:9000, two hooks in bank 0).
 - `tools/sfx_volume.py`: the title's SFX VOLUME (code at $13:A000, a sound driver patch at
-  ARAM $3F80, three hooks in the title menu).
+  ARAM $3F40 with the engines' pitch shift, three hooks in the title menu).
+- `tools/options.py`: the title's OPTIONS page and its ENGINE setting (code at $13:F000, a
+  hook on the menu's bound; the driver side is in `tools/sfx_volume.py`).
 - `tools/sedan.py`: the unlockable sedan (graphics in banks $1C-$1F, code at $13:C200, hooks
   in the race start, the car select, the title and the Master ending).
 - `tools/sedan_stats.py`: the sedan's averaged handling (code at $13:E100, curve copies at
@@ -639,4 +709,6 @@ pixels below the taxi's bottom edge, and the count of blank lines before it (43)
 - `tools/attract_demo.py`: the attract demo's taxi (a different one each time), its tiles and
   its silence (code at $13:B000, a hook at the demo's start, $03:81D3, the NMI stub, and the
   driver's and smoke's car reads).
+- `tools/flyover.py`: the Master ending's flyover, the driven car from above (code and tiles
+  at $13:D000, chained into the NMI), from `overhead_views.png`.
 - `tools/make_ips.py`: the patch.

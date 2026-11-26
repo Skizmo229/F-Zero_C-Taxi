@@ -192,6 +192,7 @@ CHEAT_POS, CHEAT = 0x7EFFE8, 0x7EFFE9        # the title code's progress; "SD" o
 CHEAT_VALUE = b"SD"
 MENU5, MENU5_VALUE = st.SEDAN_MENU5, 0x35    # the car select has the fifth row (cleared on the title)
 PANEL_WANT, PANEL_HAVE, HUE_DIRTY, TEMP = 0x7EFFEC, 0x7EFFED, 0x7EFFEE, 0x7EFFEF
+FLY, FLY_VALUE = st.MASTER_FLY, st.MASTER_FLY_VALUE   # the Master ending's flyover (flyover.py)
 MASTER = 0x700200               # save RAM: bit per league whose Master ending was reached, and
 MASTER_CHECK = 0x700201         # its complement (unused by the game; garbage on a new save)
 HUE_FRAMES = 3                  # frames per hue step on the menus
@@ -341,7 +342,7 @@ def dma(src, vram, size, ch=0):
             ("LDA", "imm", 1 << ch), ("STA", "long", 0x00420B)]
 
 
-def program(next_nmi, view_bank_code):
+def program(next_nmi, view_bank_code, get_car):
     a = []
     # --- the title's frame (sound_test.py calls it; 8-bit): the cheat, L R L R L R
     a += ["title:", ("PHP",), ("SEP", "imm", 0x30),
@@ -374,6 +375,7 @@ def program(next_nmi, view_bank_code):
     # --- the car select's setup (in place of $5A = table[$52]), after the maps are decoded
     a += ["setup:", ("PHP",), ("SEP", "imm", 0x30),
           ("LDA", "imm", 0x00), ("STA", "long", SEDAN), ("STA", "long", HUE_DIRTY),
+          ("STA", "long", FLY),
           ("LDX", "dp", 0x52), ("LDA", "longx", 0x03867B), ("STA", "dp", 0x5A),
           ("JSR", "abs", "unlocked"), ("BCS", "sfive"),
           ("LDA", "imm", 0x00), ("STA", "long", MENU5), ("PLP",), ("RTL",),
@@ -438,6 +440,7 @@ def program(next_nmi, view_bank_code):
           "mok:", ("LDA", "dp", 0x90), ("AND", "imm", 0x03), ("TAX",),
           ("LDA", "long", MASTER), ("ORA", "longx", "bits"), ("STA", "long", MASTER),
           ("EOR", "imm", 0xFF), ("STA", "long", MASTER_CHECK),
+          ("LDA", "imm", FLY_VALUE), ("STA", "long", FLY),           # the flyover (flyover.py)
           ("PLP",), ("JML", "long", 0x839CB2)]
     # race start: bank8 (8-bit A): the bank of the player's race tiles and lives icon
     a += ["bank8:", ("LDA", "dp", 0x51),
@@ -450,7 +453,7 @@ def program(next_nmi, view_bank_code):
     # drift (16-bit A): the drift loader's car index
     a += ["drift:", ("LDA", "long", SEDAN), ("AND", "imm16", 0x00FF), ("CMP", "imm16", SEDAN_VALUE),
           ("BNE", "drn"), ("LDA", "imm16", DRIFT_INDEX), ("RTL",),
-          "drn:", ("LDA", "long", 0x000052), ("AND", "imm16", 0x0003), ("RTL",)]
+          "drn:", ("JSL", "long", get_car), ("AND", "imm16", 0x0003), ("RTL",)]   # (the demo's car in the demo)
     # jump (16-bit A, as at $F15B): the jump view's source
     a += ["jump:", ("LDA", "long", SEDAN), ("AND", "imm16", 0x00FF), ("CMP", "imm16", SEDAN_VALUE),
           ("BNE", "jn"),
@@ -571,7 +574,11 @@ def apply(rom, log=print):
     vb = lorom(0x00, VIEW_BANK_HOOK)
     assert rom[vb] == 0x22, "taxi_gfx's view-bank hook"
     view_bank_code = int.from_bytes(rom[vb + 1:vb + 4], "little")
-    code, labels = program(next_nmi, view_bank_code)
+    # attract_demo.py's car lookup (the demo's car while it runs, else $52), from its hook
+    gc = lorom(0x12, 0xE14E)
+    assert rom[gc] == 0x22, "attract_demo's car-reader hook"
+    get_car = int.from_bytes(rom[gc + 1:gc + 4], "little")
+    code, labels = program(next_nmi, view_bank_code, get_car)
     assert labels["title"] == CODE_ADDR, "sound_test.py calls the title routine here"
     base = lorom(CODE_BANK, CODE_ADDR)
     assert all(b == 0xFF for b in rom[base:base + len(code)]), "bank $13 isn't free there"

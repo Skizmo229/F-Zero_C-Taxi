@@ -1,4 +1,4 @@
-"""SFX VOLUME on the title menu: a fourth item under SOUND TEST, a slider of eight steps that
+"""SFX VOLUME on the title's OPTIONS page (options.py), under SOUND TEST: a slider of eight steps that
 left and right move (full by default), and the sound driver plays every sound effect (the
 menus' sounds, the engines, the countdown, the race's effects) at that share of its volume.
 The music isn't touched. A sample sound plays at each step.
@@ -49,12 +49,21 @@ import sound_viz as sv
 
 # ------------------------------------------------------------------ sound driver (SPC700)
 
-SPC_ORG = 0x3F80                 # to $3FFF: the end of All I Want's region $3E66-$4000 (build.py
+SPC_ORG = 0x3F40                 # to $3FFF: the end of All I Want's region $3E66-$4000 (build.py
 SPC_END = 0x4000                 # keeps the songs out of it)
 MUSIC_WRITE_SITE = 0x0A31        # push a / mov a,$47 / and a,$1c / pop a / bne $0A3F
 WRITE_SITE = 0x0A39              # mov $00F2,y / mov $00F3,a / ret
 TOKEN = 0xE0                     # port 0 $E0-$F0: the factor (0-16)
 FULL = 16
+# The options page's ENGINE (options.py): port 0 $F1-$F4 sets how many octaves the engines play
+# below their own pitch (0-3). Every voice's pitch goes through $0A23 (its low byte to $0A31,
+# then its high byte falling into it); the engines are the voices playing sample $28 (the
+# player's and the rivals', on whichever voice: 6 and 7 in a race, 3-6 on the grid, 7 on the
+# car select), so that write now goes through `pitch`, which shifts their pitch right.
+OCT_TOKEN, OCTAVES = 0xF1, 4
+DEFAULT_OCTAVE = 2               # the engines start two octaves down (the user's choice)
+PITCH_SITE = 0x0A23              # mov a,x / xcn a / lsr a / or a,#$02 / mov y,a / mov a,$16 / call $0A31 / inc y / mov a,$17
+ENGINE_SAMPLE = 0x28
 
 
 def spc_asm(items, org):
@@ -84,11 +93,11 @@ def spc_asm(items, org):
 def spc_code():
     """-> [(address, bytes)]: the routines and the three patches."""
     org = SPC_ORG
-    factor, tmp, tmp2 = org, org + 1, org + 2
+    factor, tmp, tmp2, octave = org, org + 1, org + 2, org + 3
     w = lambda a: bytes([a & 0xFF, a >> 8])
     l0 = w(sv.SPC_LAST0)
     items = [
-        bytes([FULL, 0, 0]),                                  # factor (0-16), two temporaries
+        bytes([FULL, 0, 0, DEFAULT_OCTAVE]),                  # factor (0-16), two temporaries, octave
         # music: as $0A31 was (skip a voice a sound effect holds), and straight to the DSP for
         # voices 0-4; voices 5-7 go through the scaling too: the sequencer that plays the songs
         # also plays some effects there (the engines on 6 and 7, from $0FBC), with no $1C bit
@@ -118,15 +127,30 @@ def spc_code():
         "read0:", bytes([0x3F, 0x2F, 0x09, 0xE4, 0x00,          # call $092F / mov a,$00
                          0x68, sv.REQUEST]), ("br", 0xF0, "req"),
         bytes([0x68, TOKEN]), ("br", 0x90, "keep"),            # below $E0: a command
-        bytes([0x68, TOKEN + FULL + 1]), ("br", 0xB0, "keep"), # above $F0: a command
+        bytes([0x68, TOKEN + FULL + 1]), ("br", 0xB0, "oct"),  # above $F0: the octave, or a command
         bytes([0x80, 0xA8, TOKEN, 0xC5]) + w(factor),           # setc / sbc a,#$E0 / mov !factor,a
+        ("br", 0x2F, "req"),
+        "oct:", bytes([0x68, OCT_TOKEN + OCTAVES]), ("br", 0xB0, "keep"),   # cmp a,#$F5 / bcs keep
+        bytes([0x80, 0xA8, OCT_TOKEN, 0xC5]) + w(octave),       # setc / sbc a,#$F1 / mov !octave,a
         ("br", 0x2F, "req"),
         "keep:", bytes([0xC5]) + l0 + bytes([0x6F]),            # mov !last0,a / ret
         "req:", bytes([0xE5]) + l0 + bytes([0xC4, 0x00, 0x6F]), # mov a,!last0 / mov $00,a / ret
+        # pitch (X = the voice * 2, $16/$17 its pitch): an engine's goes down `octave` octaves
+        "pitch:", bytes([0x7D, 0x9F, 0x5C, 0x08, 0x04,          # mov a,x / xcn a / lsr a / or a,#$04
+                         0xC4, 0xF2, 0xE4, 0xF3,                # mov $F2,a / mov a,$F3 (its sample)
+                         0x68, ENGINE_SAMPLE]), ("br", 0xD0, "pwrite"),   # cmp a,#$28 / bne
+        bytes([0xE5]) + w(octave), ("br", 0xF0, "pwrite"),      # mov a,!octave / beq
+        bytes([0xFD]),                                          # mov y,a
+        "pshift:", bytes([0x4B, 0x17, 0x6B, 0x16]),             # lsr $17 / ror $16
+        ("br", 0xFE, "pshift"),                                 # dbnz y,pshift
+        "pwrite:", bytes([0x7D, 0x9F, 0x5C, 0x08, 0x02, 0xFD,   # as the game: Y = the pitch register
+                          0xE4, 0x16, 0x3F, 0x31, 0x0A,         # mov a,$16 / call $0A31
+                          0xFC, 0xE4, 0x17, 0x5F, 0x31, 0x0A]), # inc y / mov a,$17 / jmp $0A31
     ]
     code, L = spc_asm(items, org)
     assert org + len(code) <= SPC_END, hex(org + len(code))
     return [(org, code),
+            (PITCH_SITE, bytes([0x5F]) + w(L["pitch"])),
             (MUSIC_WRITE_SITE, bytes([0x5F]) + w(L["music"])),
             (WRITE_SITE, bytes([0x5F]) + w(L["sfx"])),
             (sv.PORT0_CALL, bytes([0x3F]) + w(L["read0"]))]
@@ -140,13 +164,13 @@ MAGIC = 0x7EFFF9                # two bytes: "SV" once the state above is set up
 MAGIC_VALUE = b"SV"             # isn't cleared at power-on: it starts as whatever it holds)
 SAVE = 0x7EFF80
 STEPS = 8
-ROW_Y = 180
+ROW_Y = 144                     # on the options page (options.py), under SOUND TEST's name
+TEXT_ATTR = 0x3C                # the race HUD's font here: OBJ palette 6 (options.py's: the
+                                # menu's greens with a black shadow), priority 3; + 2 lights it
 LABEL_X = 84
-SLIDER_X, SLIDER_Y = 172, 184
-CURSOR_Y = [104, 124, 144, ROW_Y]
-PRACTICE_Y, COPYRIGHT_Y = 124, 204
-SOUND_TEST_Y = 144
-NAME_Y = 162
+SLIDER_X, SLIDER_Y = 172, ROW_Y + 4
+CURSOR_Y = 0x7EFFD7             # options.py's: the cursor's y per item for the page shown
+PRACTICE_Y, COPYRIGHT_Y = 128, 192      # the main menu's, as the game had them
 X_TOP, X_BOTTOM, SEG_FULL, SEG_EMPTY = 482, 498, 483, 499
 SLIDER_ENTRIES = [33, 34, 35, 36, 124, 125, 126, 127]
 
@@ -216,7 +240,7 @@ def tiles():
 
 
 def label_oam():
-    """SFX VOLUME as 18 OAM entries (two 8x8 sprites a letter), palette 1 like the menu."""
+    """SFX VOLUME as 18 OAM entries (two 8x8 sprites a letter), palette 6 (TEXT_ATTR)."""
     out = bytearray()
     for i, c in enumerate("SFX VOLUME"):
         if c == " ":
@@ -224,8 +248,8 @@ def label_oam():
         t = X_TOP if c == "X" else st.GLYPHS[c]
         b = X_BOTTOM if c == "X" else t + 16
         x = LABEL_X + 8 * i
-        out += bytes([x, ROW_Y, t & 0xFF, 0x32 | t >> 8])
-        out += bytes([x, ROW_Y + 8, b & 0xFF, 0x32 | b >> 8])
+        out += bytes([x, ROW_Y, t & 0xFF, TEXT_ATTR | t >> 8])
+        out += bytes([x, ROW_Y + 8, b & 0xFF, TEXT_ATTR | b >> 8])
     assert len(out) == 72
     return bytes(out)
 
@@ -257,7 +281,7 @@ def program():
           "notbig:",
           ("LDA", "imm", PRACTICE_Y)] + [("STA", "abs", oam_y(e)) for e in range(29, 33)] + \
          [("LDA", "imm", COPYRIGHT_Y)] + [("STA", "abs", oam_y(e)) for e in range(38, 51)] + \
-         [("LDX", "dp", 0x5A), ("LDA", "longx", "cursor_y"), ("STA", "abs", 0x02CD),
+         [("LDX", "dp", 0x5A), ("LDA", "longx", CURSOR_Y), ("STA", "abs", 0x02CD),
           ("CLC",), ("ADC", "imm", 0x08), ("STA", "abs", 0x02D1),
           # left / right on SFX VOLUME
           ("LDA", "dp", 0x5A), ("CMP", "imm", 0x03), ("BNE", "nokeys"),
@@ -314,7 +338,7 @@ def program():
               ("LDA", "imm", SEG_EMPTY & 0xFF), ("LDX", "dp", 0x00), ("CPX", "imm", i + 1), ("BCC", f"e{i}"),
               ("LDA", "imm", SEG_FULL & 0xFF),
               f"e{i}:", ("STA", "abs", base + 2),
-              ("LDA", "imm", 0x33), ("STA", "abs", base + 3)]
+              ("LDA", "imm", TEXT_ATTR | 1), ("STA", "abs", base + 3)]
     a += [("LDA", "abs", 0x0408), ("AND", "imm", 0x03), ("STA", "abs", 0x0408),
           ("LDA", "abs", 0x0409), ("AND", "imm", 0xFC), ("STA", "abs", 0x0409),
           ("STZ", "abs", 0x041F), ("STZ", "dp", 0x00),
@@ -330,7 +354,9 @@ def program():
               ("CPX", "imm", 72), ("BNE", f"{name}_l"),
               f"{name}_x:", ("RTS",)]
     # the menu's blink for items 0-2, as $03:81F4 does it (DB = 0: its tables at $00:870F)
-    a += ["blink:", ("CPX", "imm", 0x03), ("BCC", "bdo"), ("RTL",),
+    # (item 2, OPTIONS or SOUND TEST, blinks in options.py and sound_test.py: its table entry
+    # is RECORDS' old letters, now the slider)
+    a += ["blink:", ("CPX", "imm", 0x02), ("BCC", "bdo"), ("RTL",),
           "bdo:", ("LDA", "absy", 0x8715), ("XBA",),
           ("db", bytes([0xBC, 0x12, 0x87])),          # LDY $8712,x
           ("LDA", "absx", 0x870F), ("TAX",), ("XBA",),
@@ -355,8 +381,7 @@ def program():
               ("LDA", "imm", 0x04), ("STA", "long", 0x00420B)]
     a += ["nret:", ("PLP",), ("RTL",)]
     ta, tb = tiles()
-    a += ["cursor_y:", ("db", bytes(CURSOR_Y)),
-          "label:", ("db", label_oam()),
+    a += ["label:", ("db", label_oam()),
           "tiles_a:", ("db", ta), "tiles_b:", ("db", tb)]
     extra = {f"{n}_lo": (lambda n: lambda L: L[n] & 0xFF)(n) for n in ("tiles_a", "tiles_b")}
     extra.update({f"{n}_hi": (lambda n: lambda L: L[n] >> 8)(n) for n in ("tiles_a", "tiles_b")})
@@ -377,7 +402,7 @@ def apply(rom, log=print):
     _hook(rom, HOOK_BOUND, bytes([0xA2, 0x03]))                               # LDX #$03
     # PHX / TAX / LDA table,x / PLX / CLC (X stays the old item: the blink call after it
     # takes that item's highlight off)
-    _hook(rom, HOOK_CURSOR, bytes([0xDA, 0xAA]) + long(0xBF, "cursor_y") + bytes([0xFA, 0x18]))
+    _hook(rom, HOOK_CURSOR, bytes([0xDA, 0xAA, 0xBF]) + CURSOR_Y.to_bytes(3, "little") + bytes([0xFA, 0x18]))
     _hook(rom, HOOK_BLINK, long(0x5C, "blink"))                               # JML blink
     _hook(rom, HOOK_START, bytes([0xB0, 0x20]))                               # BCS $81C2
     # the NMI stub: JSR $8470 / JSL (ours, which calls the scopes') / RTS
@@ -393,6 +418,7 @@ def apply(rom, log=print):
         image[a_:a_ + len(d)] = d
     assert bytes(image[MUSIC_WRITE_SITE:MUSIC_WRITE_SITE + 8]) == bytes.fromhex("2de447241cae d006".replace(" ", ""))
     assert bytes(image[WRITE_SITE:WRITE_SITE + 7]) == bytes.fromhex("ccf200c5f3006f")
+    assert bytes(image[PITCH_SITE:PITCH_SITE + 14]) == bytes.fromhex("7d9f5c0802fde4163f310afce417")
     for a_, d in blocks:
         assert a_ + len(d) <= SPC_ORG or a_ >= SPC_END, f"ARAM ${a_:04X} overlaps the SFX code"
     patch = spc_code()

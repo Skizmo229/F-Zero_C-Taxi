@@ -398,13 +398,17 @@ DRIFT_TILES = 0x138000                      # + 0x200 per car
 DRIFT_VRAM = [12, 28, 44, 60, 76, 92, 108, 124]     # 2 tiles each, in this order
 
 
+# The car bank's pieces besides the main block ($F000 -> tiles 160-255): (address, first tile,
+# tiles). The turn poses use them (attract_demo.py uploads them for the demo's car too).
+PIECES = [(0xFC00, 14, 2), (0xFC40, 46, 2), (0xFC80, 78, 2), (0xFCC0, 110, 2), (0xFD00, 142, 2),
+          (0xFE00, 30, 2), (0xFE40, 62, 2), (0xFE80, 94, 2), (0xFEC0, 126, 2), (0xFF00, 158, 2),
+          (0xFD40, 256, 6), (0xFF40, 272, 6)]
+
+
 def player_uploads():
     b = car_bank()
     out = [(lorom(b, 0xF000), 160, 96)]
-    for src, tile in [(0xFC00, 14), (0xFC40, 46), (0xFC80, 78), (0xFCC0, 110), (0xFD00, 142),
-                      (0xFE00, 30), (0xFE40, 62), (0xFE80, 94), (0xFEC0, 126), (0xFF00, 158)]:
-        out.append((lorom(b, src), tile, 2))
-    out += [(lorom(b, 0xFD40), 256, 6), (lorom(b, 0xFF40), 272, 6)]
+    out += [(lorom(b, src), tile, n) for src, tile, n in PIECES]
     d = (EXTRA_CARS[CAR]["drift"] if CAR in EXTRA_CARS
          else lorom(DRIFT_TILES >> 16, DRIFT_TILES & 0xFFFF) + 0x200 * CAR)
     out += [(d + 0x40 * i, tile, 2) for i, tile in enumerate(DRIFT_VRAM)]

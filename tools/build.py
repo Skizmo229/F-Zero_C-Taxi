@@ -147,10 +147,14 @@ def build(music=True, gfx=True, log=print):
         import practice_music               # practice's song pick (needs sound_test's trampoline)
         practice_music.apply(rom, log=log)
         sfx_volume.apply(rom, log=log)      # SFX VOLUME (needs sound_test's frame and the scopes' NMI)
+        import options                      # the title's OPTIONS page and ENGINE (needs sfx_volume's menu)
+        options.apply(rom, log=log)
         import attract_demo                 # the demo's car tiles and silence (chains sfx_volume's NMI)
         attract_demo.apply(rom, log=log)
         import sedan                        # the unlockable sedan (needs taxi_gfx's view tables; chains the NMI)
         sedan.apply(rom, log=log)
+        import flyover                      # the Master ending flies the driven car (chains the NMI)
+        flyover.apply(rom, log=log)
         import grounded                     # the rivals sit on their shadows, not hover
         grounded.apply(rom, log=log)
         import sedan_stats                  # the sedan handles with the four taxis' average

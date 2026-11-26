@@ -49,10 +49,21 @@ CAR_READERS = [(0x12, 0xE14E), (0x13, 0x8A02)]   # the driver sprite, the tyre s
 HOOK_START = (0x03, 0x81D3, bytes.fromhex("9ccf0d9ccb0d"))      # STZ $0DCF / STZ $0DCB
 CARUP, MUTE, MUTE_KEY = 0x7EFFFB, 0x7EFFFC, 0x7EFFFD
 CARUP_KEY, MUTE_KEY_VALUE = 0xA5, 0xC3
+PIECES_KEY = 0xA6               # CARUP's second step: the turn poses' pieces (the next NMI)
 MUTE_FRAMES = 8                 # $E0 on 4 of them
 TITLE_SONG = 4
 CAR_TILES, CAR_BYTES, CAR_VRAM = 0xF000, 0x0C00, 0x4A00
 
+
+
+def piece_list(car):
+    """The turn poses' tiles for a taxi: [(source, long address; VRAM word address; bytes)]."""
+    import taxi_gfx as tg
+    bank = 0x08 + car
+    out = [(bank << 16 | src, 0x4000 + 16 * tile, 32 * n) for src, tile, n in tg.PIECES]
+    drift = tg.DRIFT_TILES + 0x200 * car
+    out += [(drift + 0x40 * i, 0x4000 + 16 * tile, 64) for i, tile in enumerate(tg.DRIFT_VRAM)]
+    return out
 
 def program(sfx_nmi):
     a = []
@@ -86,8 +97,11 @@ def program(sfx_nmi):
           "gcreal:", ("LDA", "long", 0x000052), ("PLP",), ("RTL",)]
     # --- the NMI (DB = 0, D = 0), before the game sends $46-$49 to the sound driver
     a += ["nmi:", ("PHP",), ("SEP", "imm", 0x30),
-          ("LDA", "long", CARUP), ("CMP", "imm", CARUP_KEY), ("BEQ", "car"), ("JMP", "abs", "nocar"), "car:",
-          ("LDA", "imm", 0x00), ("STA", "long", CARUP),
+          ("LDA", "long", CARUP), ("CMP", "imm", CARUP_KEY), ("BEQ", "car"),
+          ("CMP", "imm", PIECES_KEY), ("BNE", "jnocar"), ("JMP", "abs", "pieces"),
+          "jnocar:", ("JMP", "abs", "nocar"), "car:",
+          ("LDA", "imm", PIECES_KEY), ("STA", "long", CARUP),
+          ("LDA", "imm", 0x00),
           ("STA", "long", 0x7E0000 | sv.CT_OK), ("STA", "long", 0x7E0000 | sv.CTUP),
           ("LDA", "imm", 0x80), ("STA", "abs", 0x2115),
           ("LDA", "imm", CAR_VRAM & 0xFF), ("STA", "abs", 0x2116),
@@ -110,6 +124,23 @@ def program(sfx_nmi):
               ("LDA", "imm", JUMP >> 16), ("STA", "abs", 0x4324),
               ("LDA", "imm", 0xC0), ("STA", "abs", 0x4325), ("STZ", "abs", 0x4326),
               ("LDA", "imm", 0x04), ("STA", "abs", 0x420B)]
+    a += [("JMP", "abs", "nocar")]
+    # the second step: the car bank's small pieces and the drift's tiles (taxi_gfx.PIECES and
+    # DRIFT_TILES), which the turn poses use; a list of DMAs per car (16-bit words: source
+    # address, source bank, VRAM word address, bytes)
+    a += ["pieces:", ("LDA", "imm", 0x00), ("STA", "long", CARUP),
+          ("JSL", "long", "getcar"), ("REP", "imm", 0x30), ("AND", "imm16", 0x0003), ("ASL A",),
+          ("TAX",), ("LDA", "longx", "pstart"), ("TAX",), ("LDY", "imm16", len(piece_list(0))),
+          "ploop:", ("SEP", "imm", 0x20), ("LDA", "imm", 0x80), ("STA", "abs", 0x2115),
+          ("LDA", "imm", 0x01), ("STA", "abs", 0x4320), ("LDA", "imm", 0x18), ("STA", "abs", 0x4321),
+          ("REP", "imm", 0x20),
+          ("LDA", "longx", "p_vram"), ("STA", "abs", 0x2116),
+          ("LDA", "longx", "p_src"), ("STA", "abs", 0x4322),
+          ("LDA", "longx", "p_bank"), ("STA", "abs", 0x4324),     # (and $4325, rewritten next)
+          ("LDA", "longx", "p_size"), ("STA", "abs", 0x4325),
+          ("SEP", "imm", 0x20), ("LDA", "imm", 0x04), ("STA", "abs", 0x420B), ("REP", "imm", 0x20),
+          ("INX",), ("INX",), ("DEY",), ("BNE", "ploop"),
+          ("SEP", "imm", 0x30)]
     a += [
           "nocar:", ("LDA", "long", MUTE_KEY), ("CMP", "imm", MUTE_KEY_VALUE), ("BNE", "nomute"),
           ("LDA", "long", MUTE), ("BEQ", "mdone"), ("CMP", "imm", MUTE_FRAMES + 1), ("BCS", "mdone"),
@@ -120,6 +151,13 @@ def program(sfx_nmi):
           "mdone:", ("LDA", "imm", 0x00), ("STA", "long", MUTE_KEY),
           "nomute:", ("PLP",), ("JML", "long", sfx_nmi)]
     jumps = [(JUMP & 0xFFFF) + 0x180 * c for c in range(4)]
+    plist = [piece_list(c) for c in range(4)]
+    word = lambda v: v.to_bytes(2, "little")
+    a += ["pstart:", ("db", b"".join(word(2 * len(plist[0]) * c) for c in range(4))),
+          "p_src:", ("db", b"".join(word(s & 0xFFFF) for p in plist for s, _, _ in p)),
+          "p_bank:", ("db", b"".join(word(s >> 16) for p in plist for s, _, _ in p)),
+          "p_vram:", ("db", b"".join(word(v) for p in plist for _, v, _ in p)),
+          "p_size:", ("db", b"".join(word(n) for p in plist for _, _, n in p))]
     a += ["order:", ("db", bytes(ORDER)),
           "jump_lo:", ("db", b"".join(bytes([j & 0xFF, 0]) for j in jumps)),
           "jump_hi:", ("db", b"".join(bytes([j >> 8, 0]) for j in jumps))]

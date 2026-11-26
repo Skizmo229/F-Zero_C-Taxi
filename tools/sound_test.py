@@ -1,4 +1,5 @@
-"""A sound test on the title screen: GRAND PRIX / PRACTICE / SOUND TEST nn.
+"""A sound test on the title screen: SOUND TEST nn, the first line of the OPTIONS page
+(options.py; it was the main menu's third line before that page existed).
 
 On SOUND TEST, left and right pick a track (01-11: the game's songs 1-5 and 7, then the five
 course songs, see TRACKS), its name shows under the line, and Start, A or B plays it. X steps
@@ -54,6 +55,9 @@ IDX, STATE, CMD, TMP = 0x7E1F80, 0x7E1F81, 0x7E1F82, 0x7E1F83
 ATTRACT_DEMO_ON = 0x7EFFE0              # attract_demo.py's flag, cleared by the title's init
 SEDAN_FLAG, SEDAN_HUE_ON = 0x7EFFE4, 0x7EFFE5   # sedan.py's: the sedan chosen; its hue running (cleared here)
 SEDAN_MENU5 = 0x7EFFEB                  # sedan.py's: the car select has its fifth row (cleared here)
+# sedan.py's: the Master ending's flyover is running (set at its start, cleared by the car
+# select's setup); flyover.py then shows the driven car's picture from above
+MASTER_FLY, MASTER_FLY_VALUE = 0x7EFFDD, 0x4D
 SEDAN_TITLE = 0x13C200                  # sedan.py's title routine (the unlock code)
 PRACTICE_PICK = 0x7EFFF0                # practice_music.PICK, cleared on the title
 VMODE = 0x7E1F88                        # X: 0 menu, 1 no background, 2 big scopes (sound_viz.py)
@@ -70,9 +74,16 @@ OAM_NAME = 0x0348                       # OAM buffer entries 82-109: two 8x8 spr
 NAME_CHARS = 18                         # characters, spaces included
 NAME_LETTERS = 14                       # letters drawn (WAY DOWN THE LINE's 14); 110-123 are C-TAXI's
 NAME_BYTES = NAME_LETTERS * 8
-NAME_X, NAME_Y = 84, 162                # under SOUND TEST, lined up with the menu's letters (was
-                                        # 172 before SFX VOLUME took the row under it)
+SOUND_TEST_Y = 104                      # its row on the options page (options.py)
+NAME_X, NAME_Y = 84, 122                # under SOUND TEST, lined up with the menu's letters
 SFX_FRAME = 0x13A000                    # sfx_volume.py's title-frame code
+OPT_EARLY, OPT_LATE = 0x13F000, 0x13F003   # options.py's title-frame code: before the menu's
+                                        # input, and after everyone's sprites
+OPT_PAGE = 0x7EFFD2                     # options.py's page: 0 the main menu, 1 OPTIONS
+# The race HUD's font (the digits, the track's name) in OBJ palette 6, which options.py sets
+# to the menu's greens with a black shadow (in the menu's palette 1 its shadow is white);
+# palette 7 when the line is chosen. Tiles 256+, priority 3.
+HUD_ATTR, HUD_ATTR_LIT = 0x3D, 0x3F
 NAME_Y_BIG = 205                        # the big scopes' screen: centred under them
 NAMES_BIG = NAMES_ADDR + 0x1000         # that screen's pages
 
@@ -168,25 +179,27 @@ def assemble(lines, origin, bank, extra=None):
 
 def program():
     n = len(TRACKS)
+    ROW = SOUND_TEST_Y
     text = bytes([
-        84, 144, 0x2A, 0x33,        # S O   (tile 298)
-        100, 144, 0x2C, 0x33,       # U N   (300)
-        108, 144, 0x23, 0x33,       # N D   (291, GRAND's)
-        132, 144, 0x2E, 0x33,       # T E   (302)
-        148, 144, 0x46, 0x33,       # S T   (326)
-        180, 144, 0x80, 0x33,       # tens digit, top (384 + d)
-        180, 152, 0x90, 0x33,       # tens digit, bottom (400 + d)
-        188, 144, 0x80, 0x33,       # ones, top
-        188, 152, 0x90, 0x33,       # ones, bottom
+        84, ROW, 0x2A, 0x33,        # S O   (tile 298)
+        100, ROW, 0x2C, 0x33,       # U N   (300)
+        108, ROW, 0x23, 0x33,       # N D   (291, GRAND's)
+        132, ROW, 0x2E, 0x33,       # T E   (302)
+        148, ROW, 0x46, 0x33,       # S T   (326)
+        180, ROW, 0x80, HUD_ATTR,   # tens digit, top (384 + d; the HUD font: palette 6)
+        180, ROW + 8, 0x90, HUD_ATTR,   # tens digit, bottom (400 + d)
+        188, ROW, 0x80, HUD_ATTR,   # ones, top
+        188, ROW + 8, 0x90, HUD_ATTR,   # ones, bottom
     ])
     a = []
     # --- every title frame, in place of LDA #$04 / STA $46
     a += ["frame:", ("PHP",), ("SEP", "imm", 0x30), ("PHX",), ("PHY",), ("PHB",),
           ("LDA", "imm", 0x00), ("PHA",), ("PLB",),
           ("STA", "long", PRACTICE_PICK),     # practice's song pick: Grand Prix plays the courses' own
-
-          ("LDA", "dp", 0x5A), ("CMP", "imm", 0x02), ("BEQ", "online"),
-          ("LDA", "imm", 0x00), ("STA", "long", VMODE), ("BRA", "music"),   # the menu back
+          ("JSL", "long", OPT_EARLY),         # the options page (options.py)
+          ("LDA", "dp", 0x5A), ("CMP", "imm", 0x02), ("BNE", "offline"),
+          ("LDA", "long", OPT_PAGE), ("BNE", "online"),     # (item 2 is OPTIONS on the main page)
+          "offline:", ("LDA", "imm", 0x00), ("STA", "long", VMODE), ("BRA", "music"),   # the menu back
           "online:",
           ("STZ", "dp", 0xF0), ("STZ", "dp", 0xF1),            # no attract demo while here
           # X: menu -> no background -> big scopes -> menu (not Select: the title menu moves
@@ -251,9 +264,11 @@ def program():
           ("LDA", "dp", 0x5A), ("CMP", "imm", 0x02), ("BNE", "hibits"),
           ("LDX", "imm", 0x03),
           "pal:", ("LDA", "imm", 0x35), ("STA", "absx", OAM_TEXT), ("INX",), ("INX",), ("INX",),
-          ("INX",), ("CPX", "imm", len(text) + 3), ("BCC", "pal"),
+          ("INX",), ("CPX", "imm", 20 + 3), ("BCC", "pal"),        # SOUND TEST: the menu's palette 2
+          "pald:", ("LDA", "imm", HUD_ATTR_LIT), ("STA", "absx", OAM_TEXT), ("INX",), ("INX",),
+          ("INX",), ("INX",), ("CPX", "imm", len(text) + 3), ("BCC", "pald"),   # the number
           ("LDX", "imm", 0x03),
-          "pal2:", ("LDA", "imm", 0x35), ("STA", "absx", OAM_NAME), ("INX",), ("INX",), ("INX",),
+          "pal2:", ("LDA", "imm", HUD_ATTR_LIT), ("STA", "absx", OAM_NAME), ("INX",), ("INX",), ("INX",),
           ("INX",), ("CPX", "imm", NAME_BYTES + 3), ("BCC", "pal2"),
           "hibits:", ("LDA", "abs", HI_D), ("AND", "imm", 0x03), ("ORA", "imm", 0xA8),
           ("STA", "abs", HI_D), ("LDA", "imm", 0x0A), ("STA", "abs", HI_E),
@@ -267,10 +282,11 @@ def program():
           ("JSL", "long", VIZ_FRAME),                        # the live scopes (sound_viz.py)
           ("JSL", "long", SFX_FRAME),                        # SFX VOLUME (sfx_volume.py)
           ("JSL", "long", SEDAN_TITLE),                      # the sedan's unlock code (sedan.py)
+          ("JSL", "long", OPT_LATE),                         # the options page's sprites (options.py)
           ("PLB",), ("PLY",), ("PLX",), ("PLP",), ("RTL",)]
     # --- Start / A / B on the third item, in place of opening RECORDS
-    a += ["start:", ("LDA", "dp", 0x5A), ("CMP", "imm", 0x03), ("BNE", "stest"),
-          ("JML", "long", MENU_TAIL),                        # SFX VOLUME: Start does nothing
+    a += ["start:", ("LDA", "dp", 0x5A), ("CMP", "imm", 0x03), ("BCC", "stest"),
+          ("JML", "long", MENU_TAIL),                        # SFX VOLUME, ENGINE: Start does nothing
           "stest:", ("PHB",), ("LDA", "imm", 0x00), ("PHA",), ("PLB",),
           ("LDA", "long", IDX), ("TAX",), ("LDA", "longx", "tracks"),
           ("CMP", "imm", 0x08), ("BCC", "direct"),
@@ -280,9 +296,11 @@ def program():
     # --- title init, in place of STA $F2 / CMP #$0F / BNE (followed by BRA to $810A)
     a += ["init:", ("PHP",), ("SEP", "imm", 0x30),
           ("LDA", "imm", 0x00), ("STA", "dp", 0xF2), ("STA", "long", STATE),
+          ("STA", "long", OPT_PAGE),                         # the main menu
           ("STA", "long", ATTRACT_DEMO_ON),                  # the demo's taxi looks: off
           ("STA", "long", SEDAN_HUE_ON),                     # the sedan's hue cycle: off
           ("STA", "long", SEDAN_FLAG), ("STA", "long", SEDAN_MENU5),   # and its choice
+          ("STA", "long", MASTER_FLY),                       # the Master flyover (flyover.py): over
           ("LDA", "imm", TITLE_TRACK), ("STA", "long", IDX),   # the name shows what plays
           ("LDA", "imm", 0xFE), ("STA", "long", 0x000408),    # hide RECORDS (OAM 33-36)
           ("LDA", "imm", 0x0B), ("STA", "long", 0x000409),
@@ -302,8 +320,8 @@ def name_oam(name, x0=NAME_X, y=NAME_Y):
         if c == " ":
             continue
         t, x = GLYPHS[c], x0 + 8 * i
-        out += bytes([x, y, t & 0xFF, 0x32 | t >> 8])
-        out += bytes([x, y + 8, (t + 16) & 0xFF, 0x32 | (t + 16) >> 8])
+        out += bytes([x, y, t & 0xFF, HUD_ATTR & 0xFE | t >> 8])
+        out += bytes([x, y + 8, (t + 16) & 0xFF, HUD_ATTR & 0xFE | (t + 16) >> 8])
     out += bytes([0, 0xF0, 0, 0]) * ((NAME_BYTES - len(out)) // 4)
     return bytes(out) + b"\xff" * (256 - NAME_BYTES)
 
