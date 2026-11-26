@@ -99,6 +99,16 @@ def patch_blocks(blocks, new):
     return [(dest, bytes(buf)) for dest, buf in out], extra
 
 
+# The internal name in the ROM's header (21 bytes at $00:FFC0, ASCII, space-padded): what
+# emulators, flash carts and ROM managers show. The game's own is F-ZERO.
+TITLE = "F-ZERO C-TAXI"
+
+
+def set_title(rom):
+    assert len(TITLE) <= 21 and TITLE.isascii()
+    rom[0x7FC0:0x7FD5] = TITLE.ljust(21).encode("ascii")
+
+
 def fix_checksum(rom):
     rom[0x7FDC:0x7FE0] = b"\xff\xff\x00\x00"
     s = sum(rom) & 0xFFFF
@@ -168,6 +178,7 @@ def build(music=True, gfx=True, log=print):
         import sedan_stats                  # the sedan handles with the four taxis' average
         sedan_stats.apply(rom, log=log)
 
+    set_title(rom)
     fix_checksum(rom)
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     with open(OUT, "wb") as f:
