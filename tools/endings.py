@@ -34,7 +34,7 @@ from sound_test import assemble, lorom, _hook
 import sound_viz as sv
 
 CODE_BANK, CODE_ADDR = 0x1F, 0xD000
-SCRIPTS = 0x1FF000              # five pages: car 0-3 ($0F51), the sedan
+SCRIPTS = 0x1FF000              # a page each: car 0-3 ($0F51), the sedan, the bike, Bie-Bar
 SEDAN, SEDAN_VALUE = st.SEDAN_FLAG, 0xA7
 TEMP = 0x7EFFDE
 
@@ -61,7 +61,12 @@ def enc(text, space):
     return bytes(out)
 
 
-DRIVERS = {0: "AXEL", 1: "GENA", 2: "B.D. JOE", 3: "GUS", 4: "ALL FOUR DRIVERS"}   # by $0F51; 4 the sedan
+DRIVERS = {0: "AXEL", 1: "GENA", 2: "B.D. JOE", 3: "GUS", 4: "ALL FOUR DRIVERS",   # by $0F51; 4 the
+           5: "AXEL ON HIS BIKE", 6: "GENA IN THE BIE-BAR",                     # sedan, 5 the bike,
+           7: "THE DINITIAL DRIVER"}                                            # 6 Bie-Bar, 7 Dinitial
+BIKE, BIKE_VALUE = st.BIKE_FLAG, st.BIKE_VALUE
+BIEBAR, BIEBAR_VALUE = st.BIEBAR_FLAG, st.BIEBAR_VALUE
+DINITIAL, DINITIAL_VALUE = st.DINITIAL_FLAG, st.DINITIAL_VALUE
 
 
 def master_script(k):
@@ -133,8 +138,71 @@ def sedan_icon():
     return q
 
 
-def icon_tiles():
-    rows = g.tiles_of(sedan_icon())
+def bike_icon():
+    """The bike's records icon (its lives icon) in Axel's palette: its colours matched to his."""
+    import bike
+    bike.register()
+    old = g.CAR
+    g.use_car("bike")
+    out = np.zeros((16, 16, 4))
+    out[3:] = g.shrink(g.no_driver(g.REAR), 16, 13, g.bbox(g.frames()[g.REAR]))
+    idx = g.quantize(g.symmetric(out))
+    pal = g.snes_pal()
+    rgba = np.zeros((16, 16, 4))
+    for i in range(1, 16):
+        if pal[i]:
+            rgba[idx == i, :3] = pal[i]
+            rgba[idx == i, 3] = 1.0
+    g.use_car(0)
+    q = g.quantize(rgba)
+    g.use_car(old)
+    return q
+
+
+def dinitial_icon():
+    """Dinitial's records icon (its lives icon) in Axel's palette: its colours matched to his."""
+    import dinitial
+    dinitial.register()
+    old = g.CAR
+    g.use_car("dinitial")
+    out = np.zeros((16, 16, 4))
+    out[3:] = g.shrink(g.no_driver(g.REAR), 16, 13, g.bbox(g.frames()[g.REAR]))
+    idx = g.quantize(g.symmetric(out))
+    pal = g.snes_pal()
+    rgba = np.zeros((16, 16, 4))
+    for i in range(1, 16):
+        if pal[i]:
+            rgba[idx == i, :3] = pal[i]
+            rgba[idx == i, 3] = 1.0
+    g.use_car(0)
+    q = g.quantize(rgba)
+    g.use_car(old)
+    return q
+
+
+def biebar_icon():
+    """Bie-Bar's records icon (its lives icon) in its own colours (biebar_palette): the taxis'
+    palettes are all yellow, with no pink to match, so it has sprite palette 3 of its own."""
+    import biebar
+    biebar.register()
+    old = g.CAR
+    g.use_car("biebar")
+    out = np.zeros((16, 16, 4))
+    out[3:] = g.shrink(g.no_driver(g.REAR), 16, 13, g.bbox(g.frames()[g.REAR]))
+    q = g.quantize(g.symmetric(out))
+    g.use_car(old)
+    return q
+
+
+def biebar_palette():
+    """Its 15 colours (entry 7, the tail lights, the game's red) as words."""
+    import biebar
+    pal = biebar.palette()
+    return [g.rgb15(pal[i] if pal[i] else (200, 0, 0)) for i in range(1, 16)]
+
+
+def icon_tiles(img):
+    rows = g.tiles_of(img)
     return b"".join(g.enc4(t) for t in rows[0]), b"".join(g.enc4(t) for t in rows[1])
 
 
@@ -150,6 +218,16 @@ HOOK_ICON = (0x03, 0x8EF2, bytes.fromhex("bd3687990202"))
 HOOK_QUEUE = (0x00, 0xCF7F, bytes.fromhex("a902859f"))
 ICON_TILE = 8                   # the sedan's records icon: sprite tile 256 + 8
 ICON_WORD = 0x3900 | ICON_TILE  # tile, attributes (palette 4, the second name table)
+BIKE_ICON_TILE = 12             # the bike's: 256 + 12
+BIKE_ICON_WORD = 0x3900 | BIKE_ICON_TILE
+BIEBAR_ICON_TILE = 14           # Bie-Bar's: 256 + 14, in sprite palette 3 (the records screen
+BIEBAR_ICON_WORD = 0x3700 | BIEBAR_ICON_TILE    # leaves 2-3 and 5-7 free), its own colours
+ICON_PAL3 = 0x7E0500 + 2 * (128 + 16 * 3)       # (the palette buffer's sprite palette 3)
+DINITIAL_ICON_TILE = 10         # Dinitial's: 256 + 10 (Axel's palette)
+DINITIAL_ICON_WORD = 0x3900 | DINITIAL_ICON_TILE
+# The four extra icons' rows are one strip each: tiles 8-15 (the sedan, Dinitial, the bike,
+# Bie-Bar) and 24-31 under them, two upload-queue entries.
+HOOK_RCAR = (0x02, 0xC49F, bytes.fromhex("a5520a0a0a0a0980"))   # a record's first byte: $52 << 4 | $80
 CAR_X, CAR_Y = 16, 96           # the credits' car
 OAM_SLOT = 126
 
@@ -159,7 +237,13 @@ def program(rom, next_nmi):
     # mtext (8-bit A and X; X the script's index): A = that byte of this car's script
     a += ["mtext:", ("PHP",), ("PHX",),
           ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BEQ", "mt4"),
+          ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BEQ", "mt5"),
+          ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BEQ", "mt6"),
+          ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE), ("BEQ", "mt7"),
           ("LDA", "long", 0x000F51), ("AND", "imm", 0x03), ("BRA", "mtk"),
+          "mt7:", ("LDA", "imm", 0x07), ("BRA", "mtk"),
+          "mt6:", ("LDA", "imm", 0x06), ("BRA", "mtk"),
+          "mt5:", ("LDA", "imm", 0x05), ("BRA", "mtk"),
           "mt4:", ("LDA", "imm", 0x04),
           "mtk:", ("CLC",), ("ADC", "imm", (SCRIPTS >> 8) & 0xFF), ("XBA",),
           ("PLA",), ("PHA",), ("REP", "imm", 0x30), ("TAX",), ("SEP", "imm", 0x20),
@@ -170,30 +254,51 @@ def program(rom, next_nmi):
           ("db", bytes([0xC9, 0xF8, 0x01])),                       # CMP #$01F8
           ("BCC", "alok"), ("LDA", "imm16", 0x0000),
           "alok:", ("STA", "dp", 0x4B), ("SEP", "imm", 0x20), ("RTL",)]
-    # wsec (8-bit A, any X): the seconds byte, bit 7 for the sedan
-    a += ["wsec:", ("PHA",), ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BNE", "wsn"),
-          ("PLA",), ("ORA", "imm", 0x80), ("STA", "longx", 0x7F4801), ("RTL",),
+    # wsec (8-bit A, any X): the seconds byte, bit 7 for the sedan, the bike and Bie-Bar (whose
+    # first byte's car bits say 1 and 2, rcar's; the sedan's 0)
+    a += ["wsec:", ("PHA",), ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BEQ", "wsx"),
+          ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BEQ", "wsx"),
+          ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE), ("BEQ", "wsx"),
+          ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BNE", "wsn"),
+          "wsx:", ("PLA",), ("ORA", "imm", 0x80), ("STA", "longx", 0x7F4801), ("RTL",),
           "wsn:", ("PLA",), ("STA", "longx", 0x7F4801), ("RTL",)]
+    # rcar (8-bit A, as at $02:C49F): a record's first byte before the rest is ORed in
+    a += ["rcar:", ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BNE", "rcp"),
+          ("LDA", "imm", 0x90), ("RTL",),
+          "rcp:", ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BNE", "rcd"),
+          ("LDA", "imm", 0xA0), ("RTL",),
+          "rcd:", ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE), ("BNE", "rcn"),
+          ("LDA", "imm", 0xB0), ("RTL",),
+          "rcn:", ("LDA", "dp", 0x52), ("ASL A",), ("ASL A",), ("ASL A",), ("ASL A",), ("ORA", "imm", 0x80),
+          ("RTL",)]
     a += ["rsec:", ("LDA", "longx", 0x7F4801), ("AND", "imm", 0x7F), ("RTL",)]
     a += ["csec:", ("PHA",), ("LDA", "longx", 0x7F4801), ("AND", "imm", 0x7F), ("STA", "long", TEMP),
           ("PLA",), ("CMP", "long", TEMP), ("RTL",)]
     # icon (16-bit A, 8-bit X = car * 2, Y = the OAM offset; stack: the record's X under Y)
     a += ["icon:", ("PHX",), ("PHP",), ("REP", "imm", 0x30),
           ("db", bytes([0xA3, 0x08])),                              # LDA 8,S: the record
-          ("TAX",), ("LDA", "longx", 0x7F4801), ("AND", "imm16", 0x0080), ("BNE", "icsed"),
+          ("TAX",), ("LDA", "longx", 0x7F4800), ("BMI", "icext"),     # (bit 15: the seconds' 7)
           ("PLP",), ("PLX",), ("LDA", "longx", 0x008736), ("STA", "absy", 0x0202), ("RTL",),
-          "icsed:", ("PLP",), ("PLX",), ("LDA", "imm16", ICON_WORD), ("STA", "absy", 0x0202), ("RTL",)]
+          "icext:", ("AND", "imm16", 0x0030), ("BNE", "icbike"),
+          ("PLP",), ("PLX",), ("LDA", "imm16", ICON_WORD), ("STA", "absy", 0x0202), ("RTL",),
+          "icbike:", ("CMP", "imm16", 0x0020), ("BEQ", "icpink"),
+          ("CMP", "imm16", 0x0030), ("BEQ", "icdini"),
+          ("PLP",), ("PLX",), ("LDA", "imm16", BIKE_ICON_WORD), ("STA", "absy", 0x0202), ("RTL",),
+          "icdini:", ("PLP",), ("PLX",), ("LDA", "imm16", DINITIAL_ICON_WORD), ("STA", "absy", 0x0202), ("RTL",),
+          "icpink:"] + [x for e, w in enumerate(biebar_palette(), 1)
+                         for x in (("LDA", "imm16", w), ("STA", "long", ICON_PAL3 + 2 * e))] + [
+          ("PLP",), ("PLX",), ("LDA", "imm16", BIEBAR_ICON_WORD), ("STA", "absy", 0x0202), ("RTL",)]
     # qicon (8-bit A): after Gus's icon, the sedan's (as $00:CF43 queues them)
     a += ["qicon:", ("LDA", "long", 0x000424), ("CMP", "imm", 0x0B), ("BEQ", "qsed"),
           ("LDA", "imm", 0x02), ("STA", "dp", 0x9F), ("RTL",),
           "qsed:", ("REP", "imm", 0x20)]
-    for k, (vram, src) in enumerate(((0x5000 + 16 * ICON_TILE, "icon_top"),
-                                     (0x5100 + 16 * ICON_TILE, "icon_bottom"))):
+    for k, (vram, src) in enumerate(((0x5000 + 16 * ICON_TILE, "strip_top"),
+                                     (0x5100 + 16 * ICON_TILE, "strip_bottom"))):
         e = 0x0430 + 8 * k
         a += [("LDA", "imm16", vram), ("STA", "long", e),
               ("LDA", "imm16", src), ("STA", "long", e + 2),
               ("LDA", "imm16", CODE_BANK), ("STA", "long", e + 4),
-              ("LDA", "imm16", 0x0040), ("STA", "long", e + 6)]
+              ("LDA", "imm16", 0x0100), ("STA", "long", e + 6)]
     a += [("SEP", "imm", 0x20), ("LDA", "imm", 0x04), ("STA", "dp", 0x9F), ("RTL",)]
     # the NMI (8-bit, DB = 0): the Expert credits' car
     a += ["nmi:", ("PHP",), ("SEP", "imm", 0x30),
@@ -206,7 +311,10 @@ def program(rom, next_nmi):
           "nout:", ("PLP",), ("JML", "long", next_nmi)]
     # which picture: the sedan's (4), or $52's; palette 4 + $52
     a += ["ncar:", ("LDA", "dp", 0x52), ("AND", "imm", 0x03), ("TAY",),
-          ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BNE", "nkok"), ("LDY", "imm", 0x04),
+          ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BNE", "nkbk"), ("LDY", "imm", 0x04),
+          "nkbk:", ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BNE", "nkpk"), ("LDY", "imm", 0x05),
+          "nkpk:", ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BNE", "nkdn"), ("LDY", "imm", 0x06),
+          "nkdn:", ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE), ("BNE", "nkok"), ("LDY", "imm", 0x07),
           "nkok:", ("TYA",), ("ASL A",), ("ASL A",), ("TAX",),         # 4 rows a car: X = car * 4
           ("LDA", "imm", 0x80), ("STA", "abs", 0x2115),
           ("LDA", "imm", 0x01), ("STA", "abs", 0x4300), ("LDA", "imm", 0x18), ("STA", "abs", 0x4301),
@@ -237,8 +345,12 @@ def program(rom, next_nmi):
     for car in flyover.CARS:
         t = credit_tiles(car)
         rows += [t[64 * r:64 * (r + 1)] for r in range(4)]
-    top, bottom = icon_tiles()
-    data = [("ct", b"".join(rows)), ("icon_top", top), ("icon_bottom", bottom),
+    top, bottom = icon_tiles(sedan_icon())
+    btop, bbottom = icon_tiles(bike_icon())
+    ptop, pbottom = icon_tiles(biebar_icon())
+    dtop, dbottom = icon_tiles(dinitial_icon())
+    data = [("ct", b"".join(rows)),
+            ("strip_top", top + dtop + btop + ptop), ("strip_bottom", bottom + dbottom + bbottom + pbottom),
             ("credits", credits(rom))]
     # ct_lo/ct_hi: each row's address (the rows follow, so assemble twice for the addresses)
     def build(addrs):
@@ -263,7 +375,7 @@ def apply(rom, log=print):
     assert CODE_ADDR + len(code) <= SCRIPTS & 0xFFFF, "the code runs into the scripts"
     assert all(b == 0xFF for b in rom[base:base + len(code)]), "bank $1F isn't free there"
     rom[base:base + len(code)] = code
-    for k in range(5):
+    for k in range(len(DRIVERS)):
         s = master_script(k)
         o = lorom(CODE_BANK, (SCRIPTS & 0xFFFF) + 0x100 * k)
         assert all(b == 0xFF for b in rom[o:o + 0x100])
@@ -281,6 +393,7 @@ def apply(rom, log=print):
     _hook(rom, HOOK_CSEC, jsl("csec"))
     _hook(rom, HOOK_ICON, jsl("icon") + bytes([0xEA] * 2))
     _hook(rom, HOOK_QUEUE, jsl("qicon"))
+    _hook(rom, HOOK_RCAR, jsl("rcar") + bytes([0xEA] * 4))
     cr = (CODE_BANK << 16 | labels["credits"]).to_bytes(3, "little")
     for bank, addr in CREDIT_READS:
         o = lorom(bank, addr)

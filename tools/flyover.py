@@ -37,22 +37,25 @@ import sound_viz as sv
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 RENDERS = os.path.join(ROOT, "overhead_views.png")
-CARS = [0, 1, 2, 3, "sedan"]                # $0F51 order (taxi_gfx's car index), then the sedan
+CARS = [0, 1, 2, 3, "sedan", "bike", "biebar", "dinitial"]   # $0F51 order, then the extras
 SIZE = 160                                  # each render's square
 CAMERA = dict(yaw=180, pitch=90, size=SIZE, scale=2.5, centre=(0, 6, -3),
               light=(0.2, 0.8, 0.6), ambient=0.5, view_light=True)   # straight down, nose up
 W, H = 12, 24                               # the car in the sprite (the length squashed 1.5x)
 
-CODE_BANK, CODE_ADDR = 0x13, 0xD000         # the code, then the tiles (5 x 96 bytes)
+CODE_BANK, CODE_ADDR = 0x23, 0xC000         # the code, then the tiles (96 bytes a car)
 TILE_BYTES = 3 * 32
 VRAM = 0x5000                               # sprite tile 256 (the second name table)
 FLY, FLY_VALUE = st.MASTER_FLY, st.MASTER_FLY_VALUE
 SEDAN, SEDAN_VALUE = st.SEDAN_FLAG, 0xA7    # sedan.py's flag
+BIKE, BIKE_VALUE = st.BIKE_FLAG, st.BIKE_VALUE   # the bike taxi's (it rides on Axel's car: $0F51 = 0)
+BIEBAR, BIEBAR_VALUE = st.BIEBAR_FLAG, st.BIEBAR_VALUE   # Bie-Bar's (Axel's car too)
+DINITIAL, DINITIAL_VALUE = st.DINITIAL_FLAG, st.DINITIAL_VALUE   # Dinitial's (the same)
 DEMO_ON_VALUE = 0xD7                        # attract_demo.py's: the demo is running
 
 
 def _model(car):
-    return car if car == "sedan" else g.FZ_CARS[car]
+    return car if car in ("sedan", "bike", "biebar", "dinitial") else g.FZ_CARS[car]
 
 
 def render():
@@ -61,7 +64,12 @@ def render():
     sheet = Image.new("RGBA", (SIZE * len(CARS), SIZE))
     for i, car in enumerate(CARS):
         name = _model(car)
-        if name in ct_models.TRAFFIC:
+        s.look = name if name in ct_models.LOOKS else None
+        if name == "bike":
+            im = ct_models.render(s, s.bike(), **CAMERA)
+        elif name in ct_models.OBJ_CARS:
+            im = ct_models.render(s, [(me, (0, 0, 0)) for me in ct_models.read_obj(name)], **CAMERA)
+        elif name in ct_models.TRAFFIC:
             im = ct_models.render(s, s.traffic(name), paint=ct_models.PAINT, **CAMERA)
         else:
             driver = s.driver(name)
@@ -72,6 +80,21 @@ def render():
     return RENDERS
 
 
+def _register(car):
+    if car == "sedan":
+        import sedan
+        sedan.register()
+    elif car == "bike":
+        import bike
+        bike.register()
+    elif car == "biebar":
+        import biebar
+        biebar.register()
+    elif car == "dinitial":
+        import dinitial
+        dinitial.register()
+
+
 def sprite(car):
     """The 24 x 16 palette indices for a car (the left half is what's stored)."""
     sheet = np.asarray(Image.open(RENDERS).convert("RGBA"))
@@ -80,9 +103,7 @@ def sprite(car):
     out = np.zeros((H, 16, 4))
     x = (16 - W) // 2
     out[:, x:x + W] = g.shrink(a, W, H)
-    if car == "sedan":
-        import sedan
-        sedan.register()
+    _register(car)
     old = g.CAR
     g.use_car(car)
     q = g.quantize(g.symmetric(out))
@@ -96,8 +117,9 @@ def tiles(car):
 
 def program(next_nmi):
     data = [CODE_ADDR]                      # (filled below: the tiles' addresses)
-    a = ["nmi:", ("PHP",), ("SEP", "imm", 0x30),
-         ("LDA", "dp", 0x54), ("CMP", "imm", 0x02), ("BNE", "out"),
+    a = ["nmi:", ("PHP",), ("SEP", "imm", 0x30), ("BRA", "go"),
+         "out:", ("PLP",), ("JML", "long", next_nmi),     # (here: in reach of the tests' branches)
+         "go:", ("LDA", "dp", 0x54), ("CMP", "imm", 0x02), ("BNE", "out"),
          ("LDA", "long", FLY), ("CMP", "imm", FLY_VALUE), ("BNE", "out"),
          ("LDA", "dp", 0x58), ("CMP", "imm", 0x01), ("BNE", "out"),
          ("LDA", "long", st.ATTRACT_DEMO_ON), ("CMP", "imm", DEMO_ON_VALUE), ("BEQ", "out"),  # (also $58 = 1)
@@ -108,17 +130,26 @@ def program(next_nmi):
          ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BNE", "notsedan"),
          ("LDX", "imm", 0x04),                                               # what: the sedan's
          "notsedan:",
+         ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BNE", "notbike"),
+         ("LDX", "imm", 0x05),                                               # or the bike's
+         "notbike:",
+         ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BNE", "notbiebar"),
+         ("LDX", "imm", 0x06),                                               # or Bie-Bar's
+         "notbiebar:",
+         ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE), ("BNE", "notdini"),
+         ("LDX", "imm", 0x07),                                               # or Dinitial's
+         "notdini:",
          ("LDA", "longx", "slo"), ("STA", "abs", 0x4302),
          ("LDA", "longx", "shi"), ("STA", "abs", 0x4303),
          ("LDA", "imm", CODE_BANK), ("STA", "abs", 0x4304),
          ("LDA", "imm", 0x01), ("STA", "abs", 0x4300), ("LDA", "imm", 0x18), ("STA", "abs", 0x4301),
          ("LDA", "imm", TILE_BYTES), ("STA", "abs", 0x4305), ("STZ", "abs", 0x4306),
          ("LDA", "imm", 0x01), ("STA", "abs", 0x420B),
-         "out:", ("PLP",), ("JML", "long", next_nmi)]
+         ("PLP",), ("JML", "long", next_nmi)]
     vram = [VRAM + 16 * 3 * c for c in range(4)]
     a += ["vlo:", ("db", bytes(v & 0xFF for v in vram)), "vhi:", ("db", bytes(v >> 8 for v in vram))]
     # the tiles follow the code; their addresses need the code's length: assemble twice
-    code, labels = assemble(a + ["slo:", ("db", bytes(5)), "shi:", ("db", bytes(5)), "tiles:"],
+    code, labels = assemble(a + ["slo:", ("db", bytes(len(CARS))), "shi:", ("db", bytes(len(CARS))), "tiles:"],
                             CODE_ADDR, CODE_BANK)
     t0 = labels["tiles"]
     src = [t0 + TILE_BYTES * k for k in range(len(CARS))]
@@ -144,8 +175,8 @@ def apply(rom, log=print):
 
 def preview(path=None, scale=8):
     path = path or os.path.join(ROOT, "out", "flyover_views.png")
-    import sedan
-    sedan.register()
+    for c in ("sedan", "bike", "biebar", "dinitial"):
+        _register(c)
     pad = 4
     sheet = np.full((H + 2 * pad, len(CARS) * (16 + 2 * pad), 3), (214, 214, 196), np.uint8)
     for i, car in enumerate(CARS):

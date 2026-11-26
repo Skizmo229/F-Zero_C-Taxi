@@ -309,7 +309,7 @@ and the song table's entries for 10, 11, 14, 15 and 17, which no course plays no
 $F800-$FFBF, above the echo buffer, looks free but isn't: the driver writes the engine's sound
 there all the time.
 
-The stream couldn't grow in place, so the ROM is expanded to 1 MB and the stream copied to
+The stream couldn't grow in place, so the ROM is expanded (to 1 MB then; it's 2 MB now, for the bike taxi) and the stream copied to
 $10:8000, with the boot code's bank byte (file $780D) pointed there. The songs' bytes are
 written into the stream's own blocks where those cover the same sound RAM. The one stretch no
 block covers ($C90D-$CB98) is appended. That keeps the stream at 50 KB.
@@ -542,10 +542,10 @@ NMI now uploads them for its car on the frame after the main block (two steps, s
 vblank isn't overloaded), and the sedan's drift hook asks the demo's car too. Checked in
 Mesen: in B.D. Joe's and Gus's demos every one of those tiles matches a real race with them.
 
-## The unlockable sedan
+## The unlockable sedan: R-Bow Rider
 
-A fifth car: Crazy Taxi's traffic sedan, its paint going through every hue (48 steps, about
-2.4 s a round). It drives with the average of the four taxis' handling (see "The sedan's
+A fifth car, the R-Bow Rider: Crazy Taxi's traffic sedan, its paint going through every hue
+(48 steps, about 2.4 s a round). (The code and these notes call it the sedan.) It drives with the average of the four taxis' handling (see "The sedan's
 stats" below).
 
 **Unlocking it:**
@@ -555,15 +555,18 @@ stats" below).
 - **Or, on the title menu, press L R L R L R.** The menu's confirm sound answers. This lasts
   until power-off and doesn't touch the save.
 
-**Where it shows:** once unlocked, the car select has five rows (the list closes up to a
-32-pixel pitch) with the sedan under Gus; its panel reads SEDAN, with the averaged stats and
+**Where it shows:** once unlocked, the car select's second page (four cars a page: Down from
+Gus) has the bike taxi, Bie-Bar, Dinitial and the sedan, in that order (the sedan is always the last
+car); its panel reads R-BOW RIDER (the header font has no hyphen: it's a tile pair of its
+own, BG `$1BF` over `$1CF`, an E's top bar), with the averaged stats and
 acceleration curve (Axel's engine unit line), and its header box and the dim icon cycle colours too. In the race it's the sedan from every angle,
 including the jump view, the drift, the lives icon and the car-select spin.
 
 **How:** `tools/sedan.py`. In short, the game's car index stays Axel's and a flag says it's
 the sedan; the race start's tile, lives icon, jump view and drift uploads read the flag; the
-car select's four ready-made panels are rebuilt from the game's own maps with five rows, and
-the sedan's panel swaps into the fourth row's screen when its row is chosen; the hue is
+car select's second page is ready-made screens built from the game's own maps, swapped into
+the fourth row's screen while a second-page row is chosen (and the game's own put back for
+the first page); the hue is
 palette 4 rewritten every 3 frames in the NMI.
 
 The sedan's pictures come from a fresh render of the model. The renderer used to ignore the
@@ -576,7 +579,7 @@ trunk; the other three hardly changed (their fitted palettes shift a shade).
 
 Checked in Mesen:
 - **Locked:** the car select is the original four rows.
-- **The cheat, and the saved flag:** each gives the five rows, the sedan's row and spin,
+- **The cheat, and the saved flag:** each gives the second page, the sedan's row and spin,
   SEDAN on the league screen, and the sedan in a Grand Prix race and in practice (rival
   select, course select, race).
 - **The Master ending** (forced, on the Knight league) writes the league's bit.
@@ -637,7 +640,7 @@ or Fire Stingray seen from above, in a taxi's colours.
 without the driver (`python tools/flyover.py render` -> `overhead_views.png`, which the build
 reads), squeezed to 12x24 (the length by 1.5) and drawn in the car's own palette; the sedan in
 its paint shades, so it cycles as in a race. During the flyover the NMI uploads the driven
-car's three tiles (96 bytes, at `$13:D000` after the code) to where the game looks, every
+car's three tiles (96 bytes, at `$23:C000` after the code) to where the game looks, every
 frame. The flyover is told apart by `$54` = 2, `$58` = 1 and a flag (`$7E:FFDD`) that the
 Master ending's start sets and the car select and the title's init clear. The attract demo
 also has `$58` = 1, and the ending goes back through the Records menu without the title's
@@ -706,6 +709,215 @@ Checked in Mesen:
 Not checked: a real Master or Expert win, the race's own display of the record times, and
 a sedan record of a minute or more.
 
+## The bike taxi
+
+A sixth car: Crazy Taxi's pedicab, a tricycle with a wooden passenger box behind, with Axel
+riding it (`out/bike_taxi_views.png`; the race poses `out/bike_poses.png`). It handles with
+the worst of every vehicle's values.
+
+**Unlocking it:** win all three leagues (Knight, Queen and King), each in any class,
+Beginner or harder (or unlock the sedan, which brings it too; a league's saved Master win
+counts as well, for one saved before the league bits). The ending's first step
+(`$03:9B9F`, which every class's league win passes before it splits on the class in `$57`; a
+lost race never gets there) sets the league's bit (Knight `$08`, Queen `$10`, King `$20`, by
+the league in `$90`) in the sedan's save byte (`$70:0200`, with its complement), so the
+leagues can be won over separate sessions. Checked in Mesen: a forced ending in each league
+sets its bit; a save with two leagues has no second page, with all three the bike.
+
+**The league menu shows the leagues won:** gold for one won on Master (the sedan's bits),
+green for one won in any other class (the bike's), bright when it's the chosen league and
+dim otherwise; the rest keep the game's own colours (`out/league_menu_colours.png`). The game colours
+the names by their map words' high bytes (palette 2 for the chosen league, 3 for the others)
+and writes only those as the cursor moves, so the car select's setup points a won league's
+letters (its map words' low bytes; the menu is in the frame's map, screen 1, rows 11, 13 and
+15) at green or gold copies of the font: the 11 letters the names use, made at build time
+from the game's font in ROM (`$77A60`, 3 bits a pixel), with colours 1-4 moved to 8-11
+(green) or 12-15 (gold), in tiles `$E0`-`$F5` (blank in the car select's tiles and in none
+of its maps; under `$100`, since the high byte holds a tile number's top bits) and palettes
+2 and 3's colours 8-15. Checked in Mesen: none won; Queen alone; all three (with the bike
+and with the sedan chosen); Knight on Master with Queen won; Master bits alone.
+
+**Where it shows:** the car select has four cars a page. The first page is the game's own
+four taxis; a ▼ under the list says there's more, and Down from Gus goes to the second page
+(a ▲ above it leads back). There the bike is first, then Bie-Bar, then Dinitial, then the
+sedan (the sedan stays the last car; a car added later goes before it), as many as are
+unlocked: the unlocks are a ladder (any class, Standard, Expert, Master), each step bringing
+the ones below it. The
+other second-page cars show as dim icons, like the first page's: the bike's is its big icon
+in its eight commonest colours, dimmed, in BG palette 0's spare entries 8-15 (tiles
+`$1B0`-`$1BE`).
+
+**The model.** Crazy Taxi has the bike's parts (the exe's record at 0xFE6FAC: wheels 17, 17,
+18, 18, the frame 16, two shadows) but not where they go; they're measured from the frame
+(`ct_models.BIKE`): the front wheel under the fork, the rear pair under the box, the cranks on
+the chainring, turned level. Axel rides it (`ct_models.RIDER`): hips on the saddle, hands on
+the grips, his legs (hips 1153, thighs 1149/1152, shins 1148/1151, shoes 1147/1150: his part
+list after the chest; the taxis never needed them) reaching the pedals as the arms reach a
+wheel. He sits on the centre line, so he's drawn into the bike's pictures: the hardware's
+mirrored right turns don't move him, and there's no separate driver sprite.
+
+**Graphics** (`tools/bike.py`): the sedan's pipeline as an extra car (`taxi_gfx.EXTRA_CARS`),
+the palette fitted to its own pictures like the taxis' (14 colours, the rider weighted up, so
+Axel keeps his green hair). Banks $20 (race tiles, views, icons, lives), $21-$22 (car-select
+views), $23 (jump view, palettes, its panel, the arrow tile). The ROM is 2 MB now for them.
+In a race the NMI keeps its palette in sprite palette 4 (the race starts with Axel's); on the
+car select, its menu palette and orange header colours.
+
+**The car select** (`tools/sedan.py`): the second page's cars (`$52` = 0, Axel's car, and a
+flag each: the bike's `$7E:FFDF`) come from rows 4 on by table: the setup works out which
+are unlocked (a set, `$7E:FFD9`: the highest step of the ladder reached, so the bike; the bike
+and Bie-Bar; those and Dinitial; all four with the sedan), and the cursor's last row, each
+row's car, its sprite's y and its screen come from that. The second page is one BG2 screen per
+set and chosen row (ten; the list empty but for the marker, the others' dim icons and ▲, the
+stats under the car's name; in bank `$2C`), swapped into the fourth row's screen by
+its number; leaving it puts the game's own fourth-row screen back (a copy at `$23:B000`). The arrows
+are one BG tile (`$1AF`, after the sedan's dim icon; ▲ is it flipped) in the marker's colours,
+in BG1, the list's frame, which is opaque outside the list (▼ in row 25, under the bottom
+row's highlighted car; ▲ in row 4). The swap
+fills its vblank with the panel and its tiles, so the arrows change the next frame. The race
+start's tiles, lives icon, jump view and drift tiles, and the car-select views, read the flag
+as they read the sedan's.
+
+**Its handling** (`tools/sedan_stats.py`): every value is the worst of the five vehicles' (the
+sedan's average is never the worst): the least top speed, steering and turn rate (`$17`, added
+to the heading each frame at `$00:95A9`); the most power lost per hit, slide and top speed
+lost on low power; the slowest pit refill; the longest steering lockout (`$0D20`); the least
+push given and the most taken in a bump; acceleration and the speed curve the lowest at each
+step. Its panel: 2950 PS, 438 km/h, 1020 kg (the least of each: it takes the biggest push,
+as the lightest car does) and the lowest acceleration curve. The handling code moved to
+`$23:A000` (with three sets of values it outgrew `$13:E100`; the curve copies stay).
+
+**The endings and records:** the Master flyover flies it from above, Axel on it (with the
+game's own handling, as the sedan's), and signs off FROM AXEL ON HIS BIKE; the Expert credits
+show it; a bike record has the sedan's mark (bit 7 of the seconds) with car bits 1
+(`$02:C49F`), and the Records screen shows its icon (tiles 268-269 / 284-285, Axel's palette).
+
+Checked in Mesen:
+- **The car select:** the ▼ under the first page, the bike alone on the second with the ▲,
+  its panel (BIKE, 2950 / 438 / 1020, the curve) and the league screen.
+- **A race** with it: the bike from behind with Axel, in its colours, its lives icon.
+- **The endings** (forced, Knight league): the Master flyover the full length (1492-3876),
+  the bike from above, FROM AXEL ON HIS BIKE; the Expert credits with it on the left.
+- **A record:** an instant finish saved `90 80 06`; Mute City I's records show it with the
+  bike's icon, the sedan's with the sedan's.
+- **Unchanged:** a race with Gena and with the sedan, the attract demo.
+
+Not checked: practice mode with it, a real Master or Expert win with it, and how its handling
+feels over a whole race.
+
+## Bie-Bar
+
+A seventh car, Bie-Bar: Axel's Cadillac painted pink, with Gena at the wheel and her hair
+blonde (`out/biebar_ingame.png`). It handles like Gus's car but with the best acceleration of
+the four taxis and a lower top speed.
+
+**Unlocking it:** win all three leagues on Standard or harder (each in any of Standard,
+Expert or Master; or unlock the sedan, which brings it too). The ending's first step
+(`$03:9B9F`, where the bike's league bits are set) also sets the league's bit in a save byte
+of its own (`$70:0202`, with its complement at `$0203`) when the class (`$57`) isn't
+Beginner; a league's Master bit counts too. The league menu's colours stay as they were
+(green for any win, gold for Master): Standard wins aren't shown.
+
+**Where it shows:** second on the car select's second page, after the bike and before
+Dinitial and the sedan (Standard wins come with the bike's). Its panel: BIE-BAR in pink over 3800 PS,
+460 km/h, 1960 kg and the best acceleration curve; its dim icon (BG tiles `$1C0`-`$1CE`) is in
+its own colours in BG palette 4, which the second page doesn't otherwise show (Axel's dim
+icon's): choosing a second-page row puts its menu palette there (in the colour buffer: the
+NMI's panel swap already fills its vblank, and with more in it the last stat tiles were lost)
+and a first-page row Axel's back (`$76180`).
+
+**The model** (`ct_models.LOOKS`): the Cadillac's body and wheels with Gena's parts seated at
+its wheel (`DRIVERS["biebar"]`: hers at the Cadillac's seat). The colours are changes to the
+textures while it's drawn: every yellow pixel of the body's (127, 130, 133) turns hot pink;
+every red one of Gena's head texture (270, face and hair in one) turns blonde, but for a box
+round her lips. Its tail lights' marker is blue, not magenta, as the paint is pink
+(`taxi_gfx.tail_mask` asks the car).
+
+**Graphics** (`tools/biebar.py`): the taxis' pipeline as an extra car, with a driver sprite
+this time (Gena, in its bank's tiles 160, 192 and 206). Banks $24 (race tiles, views, icons,
+lives), $25-$26 (car-select views), $27 (the rest); its drift tiles at `$13:9A00`. Its
+palette: 13 colours fitted to its pictures and a fixed blonde (her hair is a few pixels, and
+the fit alone lost it). Gena sits a pixel or two lower than Axel, so she has a fifth table in
+the driver sprite's placements (`$13:8CB8`); the driver routine's car read (`$12:E14E`, which
+`attract_demo.py` already turned into a call) now goes through `sedan.py`, which answers 4
+while Bie-Bar is driving, and its AND #3 is AND #7.
+
+**Its handling** (`tools/sedan_stats.py`): Gus's car's values (`$52` = 3 in the tables) but
+for the acceleration curve, the highest of the four at each step (B.D. Joe's, the Golden
+Fox's, all the way), and the top speed, 2248 (460 km/h; the table runs about 3.2 a km/h:
+Axel's 457 is 2240, Gena's 462 2256). Its rows follow the bike's in the curve copies.
+
+**The endings and records:** the Master flyover flies it from above (with the game's own
+handling, as the others) and signs off FROM GENA IN THE BIE-BAR; the Expert credits show it
+on the left; a Bie-Bar record has the extra cars' mark with car bits 2 (`$A0`), and the
+Records screen shows its icon (tiles 270-271 / 286-287) in its own colours: the taxis'
+palettes are all yellow, so it takes sprite palette 3 (free on that screen), which the icon
+routine fills from its palette. (The extra cars' icons are uploaded as two strips, tiles
+264-271 and 280-287, two entries of the game's 8-entry queue.)
+
+Checked in Mesen:
+- **The car select:** all three on the second page (each chosen, the others' dim icons), its
+  panel (BIE-BAR, 3800 / 460 / 1960, the curve), the bike and Bie-Bar without the sedan
+  (the cursor stops at Bie-Bar), R-BOW RIDER on the sedan's panel.
+- **The unlock:** a forced Standard ending on Queen sets `$0202` to `02` (and the bike's bit).
+- **A race:** the pink Cadillac from behind and turning, Gena blonde, its lives icon.
+- **The endings** (forced): the Master flyover (the pink car from above) and FROM GENA IN THE
+  BIE-BAR; the Expert credits' car; a Bie-Bar record (`A0 80 06`) on Mute City I's records
+  with its pink icon.
+- **Unchanged:** races with Axel, the sedan (its paint cycling) and the bike; the attract demo.
+
+Not checked: practice mode with it, a real league win, and how its handling feels.
+
+## Dinitial
+
+An eighth car, Dinitial: an AE86 Trueno, white over black, from a downloaded model (the
+`toyota-corolla-ae86-super-drift-3d` folder: an OBJ and its texture in a zip; the texture
+carries its author's mark, RUMBLESUSHI 3D; the download came without a licence file). A drift
+car: quick in corners, slow on the straights (`out/dinitial_ingame.png`).
+
+**Unlocking it:** win all three leagues on Expert or Master (or unlock the sedan). The
+ending's first step also sets the league's bit in a save byte of its own (`$70:0204`, with its
+complement at `$0205`) when the class is Expert or harder (`$57` = 2); a league's Master bit
+counts too.
+
+**Where it shows:** third on the car select's second page, before the sedan, with the bike and
+Bie-Bar above it. Its panel: DINITIAL over 2800 PS, 445 km/h, 950 kg (the weight's first
+digit blanked: the field has four) and Axel's acceleration curve; its dim icon (BG tiles
+`$1D0`-`$1DE`) is in its own colours in BG palette 5, the next taxi's dim icon's, swapped as
+Bie-Bar's is (and `$761A0` back for the first page).
+
+**The model** (`ct_models.OBJ_CARS`, `read_obj`): read from the zip as downloaded; scaled
+to about the taxis' width (0.085), turned to face +z (its nose was at -z), set on the ground,
+and its normals flipped (the file's point inward: lit from inside, it rendered at half
+brightness). No driver: a closed coupe, the windows tinted.
+
+**Graphics** (`tools/dinitial.py`): the pipeline as an extra car, like the bike's. Banks $28
+(race tiles, views, icons, lives), $29-$2A (car-select views), $2B (the rest); its drift tiles
+at `$13:8E00`; its palette fitted to its pictures (14 colours). The car select's second-page
+screens are in bank $2C now, and the sedan's code moved to `$2D:8000` (with four extra cars
+it outgrew `$13:C200`; the title's call to it moved with it).
+
+**Its handling** (`tools/sedan_stats.py`): Axel's car's values but the best steering and
+turn rate of every vehicle, the most slide, the shortest steering lockout (`$0D20`), the least
+push given and the most taken in a bump (the lightest), a top speed of 2200 (445 km/h), and
+Axel's curves. Its rows follow Bie-Bar's in the curve copies.
+
+**The endings and records:** the Master flyover flies it from above and signs off FROM THE
+DINITIAL DRIVER; the Expert credits show it; a Dinitial record has car bits 3 (`$B0`), and
+the Records screen shows its icon (tiles 266-267 / 282-283, Axel's palette).
+
+Checked in Mesen:
+- **The car select:** all four on the second page; a save with only Expert wins gives the
+  bike, Bie-Bar and Dinitial; its panel (DINITIAL, 2800 / 445 / 950, the curve).
+- **The unlock:** a forced Expert ending on King sets the King bit in all three bytes.
+- **A race:** the AE86 from behind and turning, its lives icon.
+- **The endings** (forced): the Master flyover and FROM THE DINITIAL DRIVER; the Expert
+  credits' car; records of all four extra cars (`B0`, `A0`, `90`, `80`), each with its icon.
+- **Unchanged:** races with the sedan (its own handling: the row table had to grow with the
+  page, or its row read past it), the bike and Bie-Bar; the attract demo.
+
+Not checked: practice mode with it, a real league win, and how its handling feels.
+
 ## The rivals sit on their shadows
 
 F-Zero's machines hover: every car but the player's is drawn above its ground point by its
@@ -754,9 +966,19 @@ pixels below the taxi's bottom edge, and the count of blank lines before it (43)
   ARAM $3F40 with the engines' pitch shift, three hooks in the title menu).
 - `tools/options.py`: the title's OPTIONS page and its ENGINE setting (code at $13:F000, a
   hook on the menu's bound; the driver side is in `tools/sfx_volume.py`).
-- `tools/sedan.py`: the unlockable sedan (graphics in banks $1C-$1F, code at $13:C200, hooks
-  in the race start, the car select, the title and the Master ending).
-- `tools/sedan_stats.py`: the sedan's averaged handling (code at $13:E100, curve copies at
+- `tools/bike.py`: the bike taxi's graphics (banks $20-$22) and data (bank $23), from
+  `bike_turntable.png` (`python tools/ct_models.py turntable bike`); its code is in `sedan.py`.
+- `tools/biebar.py`: Bie-Bar's graphics (banks $24-$26) and data (bank $27: its palettes, jump
+  view, stat tiles, dim icon, the hyphen, the second page's screens), from
+  `biebar_turntable.png` (`python tools/ct_models.py turntable biebar`; `ct_models.LOOKS`
+  recolours the Cadillac and Gena); its code is in `sedan.py`.
+- `tools/dinitial.py`: Dinitial's graphics (banks $28-$2A) and data (bank $2B; the second
+  page's screens in bank $2C), from `dinitial_turntable.png` (`python tools/ct_models.py
+  turntable dinitial`, from the downloaded OBJ: `ct_models.OBJ_CARS`); its code is in `sedan.py`.
+- `tools/sedan.py`: the unlockable sedan (the R-Bow Rider) and the car select's second page
+  (graphics in banks $1C-$1F, code at $2D:8000, hooks in the race start, the car select, the
+  title, the endings and the driver sprite's car read).
+- `tools/sedan_stats.py`: the sedan's averaged handling, the bike's worst and Bie-Bar's (code at $23:A000, curve copies at
   $13:E600, 14 hooks in bank $00) and its panel's numbers and curve (tiles at $1F:C000).
 - `tools/grounded.py`: the rival cars on the road rather than hovering (one hook, $03:908E), and
   the player's shadow 4 pixels higher (one byte of the race's window table, $00:B1FC).
@@ -764,7 +986,7 @@ pixels below the taxi's bottom edge, and the count of blank lines before it (43)
   its silence (code at $13:B000, a hook at the demo's start, $03:81D3, the NMI stub, and the
   driver's and smoke's car reads).
 - `tools/flyover.py`: the Master ending's flyover, the driven car from above (code and tiles
-  at $13:D000, chained into the NMI), from `overhead_views.png`.
+  at $23:C000, chained into the NMI), from `overhead_views.png`.
 - `tools/endings.py`: the Master text per driver, the Expert credits' lines and car, and the
   sedan's records and icon (code and data at $1F:D000, scripts at $1F:F000).
 - `tools/make_ips.py`: the patch.

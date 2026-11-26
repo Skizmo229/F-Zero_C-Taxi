@@ -54,11 +54,14 @@ VIZ_FRAME, VIZ_RESET = 0x129000, 0x129006   # sound_viz.py's entry points
 IDX, STATE, CMD, TMP = 0x7E1F80, 0x7E1F81, 0x7E1F82, 0x7E1F83
 ATTRACT_DEMO_ON = 0x7EFFE0              # attract_demo.py's flag, cleared by the title's init
 SEDAN_FLAG, SEDAN_HUE_ON = 0x7EFFE4, 0x7EFFE5   # sedan.py's: the sedan chosen; its hue running (cleared here)
-SEDAN_MENU5 = 0x7EFFEB                  # sedan.py's: the car select has its fifth row (cleared here)
+SEDAN_MENU5 = 0x7EFFEB                  # sedan.py's: the car select's second page (cleared here)
 # sedan.py's: the Master ending's flyover is running (set at its start, cleared by the car
 # select's setup); flyover.py then shows the driven car's picture from above
 MASTER_FLY, MASTER_FLY_VALUE = 0x7EFFDD, 0x4D
-SEDAN_TITLE = 0x13C200                  # sedan.py's title routine (the unlock code)
+BIKE_FLAG, BIKE_VALUE = 0x7EFFDF, 0xB1  # sedan.py's: the bike taxi chosen (bike.py; cleared here)
+BIEBAR_FLAG, BIEBAR_VALUE = 0x7EFFD8, 0xBB   # sedan.py's: Bie-Bar chosen (biebar.py; cleared here)
+DINITIAL_FLAG, DINITIAL_VALUE = 0x7EFFDA, 0xD1   # sedan.py's: Dinitial chosen (dinitial.py; cleared here)
+SEDAN_TITLE = 0x2D8000                  # sedan.py's title routine (the unlock code)
 PRACTICE_PICK = 0x7EFFF0                # practice_music.PICK, cleared on the title
 VMODE = 0x7E1F88                        # X: 0 menu, 1 no background, 2 big scopes (sound_viz.py)
 OAM_TEXT = 0x02D4                       # OAM buffer entry 53
@@ -301,6 +304,9 @@ def program():
           ("STA", "long", SEDAN_HUE_ON),                     # the sedan's hue cycle: off
           ("STA", "long", SEDAN_FLAG), ("STA", "long", SEDAN_MENU5),   # and its choice
           ("STA", "long", MASTER_FLY),                       # the Master flyover (flyover.py): over
+          ("STA", "long", BIKE_FLAG),                        # the bike taxi's choice
+          ("STA", "long", BIEBAR_FLAG),                      # Bie-Bar's
+          ("STA", "long", DINITIAL_FLAG),                    # Dinitial's
           ("LDA", "imm", TITLE_TRACK), ("STA", "long", IDX),   # the name shows what plays
           ("LDA", "imm", 0xFE), ("STA", "long", 0x000408),    # hide RECORDS (OAM 33-36)
           ("LDA", "imm", 0x0B), ("STA", "long", 0x000409),

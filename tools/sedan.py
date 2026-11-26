@@ -1,4 +1,4 @@
-"""The unlockable fifth car: Crazy Taxi's traffic sedan (ct_models.TRAFFIC, the generic cars'
+"""The unlockable fifth car, the R-Bow Rider: Crazy Taxi's traffic sedan (ct_models.TRAFFIC, the generic cars'
 model), its paint cycling through every hue. It drives as Axel's car does.
 
 Unlocking it: the Master ending in all three leagues (each sets its bit in save RAM $70:0200,
@@ -21,16 +21,22 @@ player's pictures read it:
   CGRAM every frame);
 * car select (bank $03, traced in Mesen): the screen is four ready-made BG2 panels, one per
   list row (the arrow, the other cars' dim icons, the stats box); the row only moves BG2's
-  scroll. Unlocked, the setup ($03:85DC, after the game decodes its maps) uploads five-row
-  versions (a 32-pixel pitch instead of 40, from the game's own maps; PANELS) and the
-  sedan's dim icon (BG tiles $1A0-$1AE, in BG palette 1's spare entries 9-15: the font only
-  uses 0-7), and the sedan's panel (Axel's stats under a SEDAN header) takes the fourth
-  row's screen while its row is chosen (the NMI swaps 2 KB). The cursor ($03:8641) allows
-  row 4 and sets $52 and the flag; the scroll ($03:8AB9), the car's y ($03:8AF6) and the
-  YES/NO position ($03:887B) know the fifth row; the car-select views come from $1D/$1E
+  scroll. It has four cars a page: the game's own four, then a second page with the ones of
+  P2_CARS that are unlocked: the bike (bike.py: all three leagues won, any class), Bie-Bar
+  (biebar.py: all three on Standard or harder), Dinitial (dinitial.py: on Expert or harder)
+  and the sedan (always last).
+  The setup ($03:85DC, after the game decodes its maps) uploads the page arrows and the
+  second page's dim icons (the sedan's: BG tiles $1A0-$1AE in BG palette 1's spare entries
+  9-15, the font only uses 0-7; the bike's: $1B0-$1BE in palette 0's 8-15; Bie-Bar's:
+  $1C0-$1CE in palette 4; Dinitial's: $1D0-$1DE in palette 5), and a second-page screen
+  (PAGE2_SCREENS) takes the fourth row's
+  while its row is chosen (the NMI swaps 2 KB; leaving puts the game's own back, bike.ORIG3).
+  The cursor ($03:8641) allows rows 4-5 and sets $52 and the flags; the scroll ($03:8AB9),
+  the car's y ($03:8AF6) and the YES/NO position ($03:887B) know the second page; the
+  car-select views come from $1D/$1E
   (taxi_gfx's view-bank hook); the highlighted car's palette (OBJ 4) and the header box's
   colours cycle too.
-* the title's init (sound_test.py) clears the flag and the five-row state.
+* the title's init (sound_test.py) clears the flag and the second page's state.
 """
 import colorsys
 import os
@@ -181,8 +187,11 @@ def write_graphics(rom, log=print):
 import sound_test as st
 from sound_test import assemble, lorom, _hook
 import sound_viz as sv
+import bike
+import biebar
+import dinitial
 
-CODE_BANK, CODE_ADDR = 0x13, 0xC200
+CODE_BANK, CODE_ADDR = 0x2D, 0x8000    # (a bank of its own: with four extra cars it outgrew $13:C200)
 SEDAN, SEDAN_VALUE = st.SEDAN_FLAG, 0xA7     # the sedan is the chosen car ($52 says Axel's)
 HUE_ON, HUE_ON_VALUE = st.SEDAN_HUE_ON, 0x6B  # a race with it has started (cleared on the title)
 HUE_PHASE = 0x7EFFE6            # the hue's clock (a word): the step (0..HUES-1) in its high byte
@@ -190,11 +199,18 @@ HUE_STEP = HUE_PHASE + 1
 TRAFFIC_STEP = 0x7EFFD1         # the traffic's hue for this race (picked at its start)
 CHEAT_POS, CHEAT = 0x7EFFE8, 0x7EFFE9        # the title code's progress; "SD" once entered
 CHEAT_VALUE = b"SD"
-MENU5, MENU5_VALUE = st.SEDAN_MENU5, 0x35    # the car select has the fifth row (cleared on the title)
+MENU5, MENU5_VALUE = st.SEDAN_MENU5, 0x35    # the car select has a second page (cleared on the title)
+P2MASK = 0x7EFFD9               # which second-page cars it has (bits by P2_CARS; set by the setup)
 PANEL_WANT, PANEL_HAVE, HUE_DIRTY, TEMP = 0x7EFFEC, 0x7EFFED, 0x7EFFEE, 0x7EFFEF
 FLY, FLY_VALUE = st.MASTER_FLY, st.MASTER_FLY_VALUE   # the Master ending's flyover (flyover.py)
 MASTER = 0x700200               # save RAM: bit per league whose Master ending was reached, and
 MASTER_CHECK = 0x700201         # its complement (unused by the game; garbage on a new save)
+CLEARED = 0x38                  # MASTER's bits for each league won in any class (Knight $08,
+                                # Queen $10, King $20; the Master bits << 3): all three, the bike
+STANDARD = 0x700202             # save RAM: bit per league won on Standard or harder (1, 2, 4), and
+STANDARD_CHECK = 0x700203       # its complement: all three (or Master there), Bie-Bar
+EXPERT = 0x700204               # save RAM: bit per league won on Expert or Master (1, 2, 4), and
+EXPERT_CHECK = 0x700205         # its complement: all three (or Master there), Dinitial
 HUE_FRAMES = 3                  # frames per hue step on the menus
 # In a race the clock runs with the player's speed ($0B20: about 4.5 per km/h; Axel's top
 # speed, 457 km/h, is about 2040): speed >> SPEED_SHIFT per frame, in 1/256ths of a step, so
@@ -223,18 +239,118 @@ HOOK_SCROLL = (0x03, 0x8AB9, bytes.fromhex("a65abfd18a03857a6479bfd58a03857c647b
 HOOK_SPRITE_Y = (0x03, 0x8AF6, bytes.fromhex("a65abf0a8b03"))     # LDX $5A; LDA $03:8B0A,x
 HOOK_YESNO = (0x03, 0x887B, bytes.fromhex("a55a0aaa"))             # LDA $5A; ASL; TAX
 HOOK_MASTER = (0x03, 0x9BA8, bytes.fromhex("ad3d0ff0034cb29c"))   # LDA $0F3D; BEQ $9BB0; JMP $9CB2
+# a league won, any class: the ending's first step, before it splits on the class ($57)
+HOOK_CLEARED = (0x03, 0x9B9F, bytes.fromhex("a557c902"))           # LDA $57; CMP #$02
 VIEW_BANK_HOOK = 0xF2EE          # bank $00: taxi_gfx's JSL to the view-bank routine
-ROWS = [0, 2, 1, 3, 0]           # list row -> $52 (the fifth: Axel's car underneath)
-ROW_Y5 = [68, 100, 132, 164, 196]  # the highlighted car's bottom y per row, five rows
-PANELS = 0x1F9000               # five BG2 screens of 0x800 bytes: rows 0-3 (five-row lists), sedan
+ROWS = [0, 2, 1, 3] + [0] * 4   # list row -> $52 (the second page's cars: Axel's car underneath)
+# The car select has four cars a page (the game's own 40-pixel pitch). The first page is the
+# game's own four rows; the second has the unlocked ones of P2_CARS, in that order (the sedan
+# is always the last car, so a car added later goes before it), from row 4. Its rows' cars
+# come from the unlocked set (P2MASK) by table. The second page is one screen per set and
+# chosen row (PAGE2_SCREENS: the list blank but for its marker, the others' dim icons and an
+# up arrow; the stats under the car's name), which takes the fourth row's screen (the NMI
+# swaps 2 KB) and puts the game's own back (bike.ORIG3) for the first page.
+P2_CARS = ["bike", "biebar", "dinitial", "sedan"]
+# The sets there can be: the unlocks are a ladder (a league won on Expert was won on Standard
+# and at all; Master in all three brings everything), and the setup makes the set one of these
+# even for a save that isn't (a Standard bit alone still brings the bike).
+P2_SETS = [1, 3, 7, 15]
+PAGE2 = dinitial.PAGE2          # the screens, 0x800 each (PAGE2_SCREENS order)
+# the highlighted car's bottom y on the second page (the first's is the game's, $03:8B0A)
+PAGE2_Y = [76, 116, 156, 196]
+
+
+def page2_cars(mask):
+    return [c for k, c in enumerate(P2_CARS) if mask >> k & 1]
+
+
+# (set, chosen row on the page, its cars) for each screen
+PAGE2_SCREENS = [(m, i, page2_cars(m)) for m in P2_SETS for i in range(len(page2_cars(m)))]
+
+
+def screens_of(car):
+    """The second-page screens with `car` chosen (ROM addresses, for sedan_stats)."""
+    return [PAGE2 + 0x800 * k for k, (_, i, cars) in enumerate(PAGE2_SCREENS) if cars[i] == car]
+
+# The page arrows are one BG tile (ARROW_TILE, V-flipped for up), in the marker's colours (BG
+# palette 0: 1 the background, 2-4 the marker's).
+BIKE, BIKE_VALUE = st.BIKE_FLAG, st.BIKE_VALUE
+BIEBAR, BIEBAR_VALUE = st.BIEBAR_FLAG, st.BIEBAR_VALUE
+DINITIAL, DINITIAL_VALUE = st.DINITIAL_FLAG, st.DINITIAL_VALUE
+ARROW_TILE = 0x1AF              # after the sedan's dim icon; the car select uses neither
+ARROW = ["14444441", "14322341", "11433411", "11144111", "11111111", "11111111", "11111111",
+         "11111111"]
+# The down arrow is in BG1 (the list's frame: see-through over the list, rows 6-23, opaque
+# elsewhere; it goes in row 25, under the bottom row's highlighted car, which reaches y 199),
+# in all four of its screens; the panel swap takes it off for the second page and puts it
+# back (ARROW_WORDS: the arrow, the frame's blank); the up arrow goes in BG1's row 4.
+ARROW_ROW, ARROW_COL, ARROW_UP_ROW = 25, 6, 3
+ARROW_WORDS = bike.ARROWS + 0x20
+ARROW_BG1 = [s * 0x400 + ARROW_ROW * 32 + ARROW_COL for s in range(4)]   # BG1 map word addresses
+ARROW_UP_BG1 = [s * 0x400 + 4 * 32 + ARROW_COL for s in range(4)]      # the up arrow's: row 4,
+                                                                    # above the list (BG1 opaque)
+ARROW_PEND = 0x7EFFFE           # the swap's arrow change, done the next frame (1 on, 2 off): the
+                                # panel and its tiles fill that frame's vblank
+# The headers, in the header font (A-P $00-$0F, Q-Z $20-$29; each bottom half $10 on), with
+# HYPHEN (a tile pair of its own: BG $1BF over $1CF, an E's top bar) and None for a space.
+HYPHEN = 0x1BF
+HYPHEN_TILES = ["11111111"] * 7 + ["23333321"], ["35555531", "33333331"] + ["11111111"] * 6
+
+
+def header(text):
+    out = []
+    for ch in text:
+        if ch == " ":
+            out.append(None)
+        elif ch == "-":
+            out.append(HYPHEN)
+        else:
+            k = ord(ch) - 65
+            out.append(k if k < 16 else 0x20 + k - 16)
+    return out
+
+
+HEADER_BIKE = header("BIKE")
+HEADER_BIEBAR = header("BIE-BAR")
+HEADER_DINITIAL = header("DINITIAL")
+DINITIAL_HEADER_COLOURS = [(250, 250, 250), (170, 170, 182), (92, 92, 104)]
+BIEBAR_HEADER_COLOURS = [(255, 150, 205), (230, 70, 150), (140, 30, 90)]   # BG palette 0 colours 3-5
+BIKE_HEADER_COLOURS = [(240, 160, 70), (200, 110, 50), (130, 64, 30)]   # BG palette 0 colours 3-5
 DIM_TILES = 0x1FB800            # the sedan's dim list icon: 15 BG tiles (BG $1A0-$1AE, VRAM $4A00)
-PURPLE = 0x1FBA00               # BG1 row 5, columns 2-8, for each of its four screens (7 words)
 DIM_HUE = 0x1FBB00              # HUES x 3 words: BG palette 1 entries 13-15, the dim icon's paint
 DIM_TILE0, DIM_VRAM = 0x1A0, 0x4A00
+# the bike's dim list icon: 15 BG tiles (BG $1B0-$1BE: sprite tiles $B0-$BE, which the car
+# select doesn't use), in BG palette 0's entries 8-15 (the frame uses 0-7)
+BIKE_DIM_TILE0, BIKE_DIM_VRAM, BIKE_DIM_PAL = 0x1B0, 0x4B00, 0
+# Bie-Bar's: BG $1C0-$1CE, in BG palette 4 (Axel's dim icon's, which the second page doesn't
+# show): the panel swap puts its menu colours there for the second page and Axel's back
+BIEBAR_DIM_TILE0, BIEBAR_DIM_VRAM, BIEBAR_DIM_PAL = 0x1C0, 0x4C00, 4
+AXEL_MENU_PAL = 0x0EE180        # ROM $76180 (taxi_gfx.MENU_PALETTE): BG palette 4, Axel's dim icon
+# Dinitial's: BG $1D0-$1DE, in BG palette 5 (the next taxi's dim icon's, $761A0), likewise
+DINITIAL_DIM_TILE0, DINITIAL_DIM_VRAM, DINITIAL_DIM_PAL = 0x1D0, 0x4D00, 5
+PAL5_MENU = 0x0EE1A0
+# The league menu (the car select's next step, in the frame's map: screen 1, the names in rows
+# 11, 13 and 15 from column 16) shows a league won on Master (the sedan's bits) in gold, and
+# one won in any other class (the bike's bits, CLEARED) in green. The game picks a name's
+# colour by its words' high bytes (palette 2 the chosen league, 3 the others), writing only
+# those; so a won league's letters point at green or gold copies of the font (tiles
+# GREEN_TILE0.., blank in the car select's tiles and in none of its maps; under $100, as the
+# high byte holds the tile's top bits), in colours 8-11 (green) or 12-15 (gold) of palettes 2
+# and 3.
+LEAGUE_ROWS, LEAGUE_COL, LEAGUE_LEN = (11, 13, 15), 16, 13
+GREEN_TILE0 = 0xE0
+FONT = 0x77A60                  # ROM: the font's C-Z, 3 bits a pixel (24 bytes a tile: BG $C4-$DB)
+FONT_A = 0x77868                # its A (BG $AF)
+# the font's colours 2-4 (light to dark) as each copy's, SNES 0-31: palette 2 the chosen league,
+# palette 3 the others
+LEAGUE_COLOURS = {8: ([(26, 31, 26), (15, 31, 18), (9, 26, 6)],       # green (the box's)
+                      [(14, 21, 14), (11, 18, 11), (8, 15, 8)]),
+                  12: ([(31, 31, 22), (31, 25, 6), (22, 15, 2)],      # gold
+                       [(20, 18, 11), (17, 14, 6), (13, 10, 3)])}
 DIM_FIXED = {9: (36, 32, 36), 10: (62, 70, 88), 11: (112, 118, 132), 12: (190, 196, 206)}
 DIM_MAP = {1: 9, 2: 12, 3: 13, 4: 13, 5: 14, 6: 14, 8: 15, 7: 15, 9: 10, 10: 11, 11: 12, 12: 12,
            13: 10, 14: 10, 15: 15}
-HEADER = [0x22, 0x04, 0x03, 0x00, 0x0D]   # S E D A N in the header font (bottoms + $10)
+HEADER = header("R-BOW RIDER")  # the sedan's name
 # The sedan's panel's own tiles (its averaged stats and curve, sedan_stats.py) go in these BG
 # tile numbers, which only Gus's panel uses; the panel swap uploads the sedan's (STAT_TILES)
 # or Gus's own (STAT_GUS), each laid out run after run.
@@ -264,47 +380,56 @@ def decode_map(rom, off):
 
 
 def panels(rom):
-    """-> (five BG2 screens as word lists: rows 0-3 with five-row lists, then the sedan's;
-    BG1's row-5 words per screen)."""
+    """-> the second page's BG2 screens (word lists, PAGE2_SCREENS order); from the game's
+    first-row screen, the list emptied."""
     bg2 = decode_map(rom, 0x7B8B0)
-    bg1 = decode_map(rom, 0x7B2B0)
-    assert len(bg2) == len(bg1) == 4096
-    scr = [list(bg2[s * 1024:(s + 1) * 1024]) for s in range(4)]
-    W = lambda m, r, c: m[r * 32 + c]
-    # each car's dim icon (5x3 words) where it sits in another row's screen (old rows 6+5k)
-    icons = []
-    for k in range(4):
-        m = scr[(k + 1) % 4]
-        icons.append([[W(m, 6 + 5 * k + y, 4 + x) for x in range(5)] for y in range(3)])
-        assert all(w != 0x00FF for row in icons[k] for w in row), k
-    icons.append([[(1 << 10) | (DIM_TILE0 + 5 * y + x) for x in range(5)] for y in range(3)])
+    assert len(bg2) == 4096
+    base = list(bg2[:1024])
     blank = 0x00FF
+    dim = lambda pal, t0: [[(pal << 10) | (t0 + 5 * y + x) for x in range(5)] for y in range(3)]
+    dims = {"sedan": dim(1, DIM_TILE0), "bike": dim(BIKE_DIM_PAL, BIKE_DIM_TILE0),
+            "biebar": dim(BIEBAR_DIM_PAL, BIEBAR_DIM_TILE0),
+            "dinitial": dim(DINITIAL_DIM_PAL, DINITIAL_DIM_TILE0)}
+    names = {"sedan": HEADER, "bike": HEADER_BIKE, "biebar": HEADER_BIEBAR,
+             "dinitial": HEADER_DINITIAL}
     out = []
-    for p in range(5):
-        m = list(scr[min(p, 3)] if p < 4 else scr[0])
+    for _, row, cars in PAGE2_SCREENS:
+        m = list(base)
         for r in range(3, 26):
             for c in range(12):
                 m[r * 32 + c] = blank
-        m[(6 + 4 * p) * 32 + 2], m[(7 + 4 * p) * 32 + 2] = 0x003A, 0x003B
-        for k in range(5):
-            if k != p:
+        m[(7 + 5 * row) * 32 + 2], m[(8 + 5 * row) * 32 + 2] = 0x003A, 0x003B   # the marker
+        m[ARROW_UP_ROW * 32 + ARROW_COL] = 0x8000 | ARROW_TILE                 # back up
+        for k, car in enumerate(cars):
+            if k != row:
                 for y in range(3):
                     for x in range(5):
-                        m[(5 + 4 * k + y) * 32 + 4 + x] = icons[k][y][x]
-        if p == 4:                      # the header: SEDAN in place of AXEL
-            for c in range(15, 28):
-                for r in (4, 5):
-                    if m[r * 32 + c] not in (0x003D, 0x803E, 0xC03E):
-                        m[r * 32 + c] = blank
-            for i, t in enumerate(HEADER):
-                m[4 * 32 + 19 + i] = t
-                m[5 * 32 + 19 + i] = t + 0x10
+                        m[(6 + 5 * k + y) * 32 + 4 + x] = dims[car][y][x]
+        for c in range(15, 28):         # the header: the car's name in place of AXEL
+            for r in (4, 5):
+                if m[r * 32 + c] not in (0x003D, 0x803E, 0xC03E):
+                    m[r * 32 + c] = blank
+        name = names[cars[row]]
+        assert len(name) <= 12
+        x0 = 16 + (12 - len(name)) // 2
+        for i, t in enumerate(name):
+            if t is not None:
+                m[4 * 32 + x0 + i] = t
+                m[5 * 32 + x0 + i] = t + 0x10
         out.append(m)
-    purple = []
-    for s in range(4):
-        row6 = bg1[s * 1024 + 6 * 32 + 2:s * 1024 + 6 * 32 + 9]
-        purple.append(row6)
-    return out, purple
+    return out
+
+
+def biebar_dim(car=biebar):
+    """-> Bie-Bar's (or Dinitial's) dim list icon's 15 tiles (its own colours: its menu
+    palette, which choosing a second-page row puts in BG palette 4 (5))."""
+    car.register()
+    old = g.CAR
+    g.use_car(car.NAME)
+    big, _ = g.icon_images()
+    g.use_car(old)
+    rows = g.tiles_of(big)
+    return b"".join(g.enc4(t) for r in rows for t in r)
 
 
 def dim_icon_tiles():
@@ -315,6 +440,68 @@ def dim_icon_tiles():
     q = np.vectorize(lambda v: DIM_MAP.get(int(v), 0))(big).astype(np.uint8)
     rows = g.tiles_of(q)                # 3 rows of 5
     return b"".join(g.enc4(t) for r in rows for t in r), q
+
+
+_bike_dim = None
+
+
+def bike_dim():
+    """-> (the bike's dim list icon's 15 tiles, its 8 colours for BG palette 2's entries 8-15):
+    its big icon's eight commonest colours (the rest to the nearest of them), dimmed."""
+    global _bike_dim
+    if _bike_dim is None:
+        bike.register()
+        old = g.CAR
+        g.use_car(bike.NAME)
+        big, _ = g.icon_images()
+        pal = g.palette()
+        g.use_car(old)
+        idx, n = np.unique(big[big > 0], return_counts=True)
+        keep = [int(i) for i in idx[np.argsort(-n)][:8]]
+        rgb = lambda i: np.array(pal[i], float)
+        near = {int(i): min(range(len(keep)), key=lambda j: ((rgb(i) - rgb(keep[j])) ** 2).sum())
+                for i in idx}
+        q = np.vectorize(lambda v: 0 if v == 0 else 8 + near[int(v)])(big).astype(np.uint8)
+        rows = g.tiles_of(q)
+        tiles = b"".join(g.enc4(t) for r in rows for t in r)
+        cols = [tuple(v * g.MENU_DIM for v in pal[i]) for i in keep]
+        cols += [cols[-1]] * (8 - len(cols))
+        _bike_dim = (tiles, cols)
+    return _bike_dim
+
+
+def green_font(rom=None):
+    """-> (the league names' letters as green tiles (4bpp: colours 1-4 -> 8-11) then gold
+    ones (-> 12-15), the names' tile numbers (LEAGUE_LEN bytes a league, the letters pointing
+    at the green tiles; then the three again, at the gold))."""
+    global _green
+    if rom is not None:
+        bg1 = decode_map(rom, 0x7B2B0)
+        rows = [[bg1[1024 + r * 32 + LEAGUE_COL + c] & 0x3FF for c in range(LEAGUE_LEN)]
+                for r in LEAGUE_ROWS]
+        letters = sorted({t for row in rows for t in row if t != 0xFF})
+        assert all(t == 0xAF or 0xC4 <= t <= 0xDB for t in letters), letters
+        n = len(letters)
+        assert GREEN_TILE0 + 2 * n <= 0xFD
+        tiles, names = [], b""
+        for set_, first in enumerate(sorted(LEAGUE_COLOURS)):
+            for t in letters:
+                src = FONT_A if t == 0xAF else FONT + 24 * (t - 0xC4)
+                img = np.zeros((8, 8), np.uint8)
+                for y in range(8):
+                    for x in range(8):
+                        b = 7 - x
+                        v = (rom[src + 2 * y] >> b & 1) | (rom[src + 2 * y + 1] >> b & 1) << 1 \
+                            | (rom[src + 16 + y] >> b & 1) << 2
+                        img[y, x] = v + first - 1 if v else 0
+                tiles.append(g.enc4(img))
+            names += bytes(GREEN_TILE0 + n * set_ + letters.index(t) if t != 0xFF else 0xFF
+                           for row in rows for t in row)
+        _green = (b"".join(tiles), names)
+    return _green
+
+
+_green = None
 
 
 def dim_hue_table():
@@ -372,28 +559,107 @@ def program(next_nmi, view_bank_code, get_car):
           ("BEQ", "uyes"),
           "uno:", ("CLC",), ("RTS",),
           "uyes:", ("SEC",), ("RTS",)]
+    # bikeok (8-bit; carry = the bike alone is unlocked): all three leagues won, in any class
+    # (a Master bit counts too: one saved before the league bits)
+    a += ["bikeok:", ("LDA", "long", MASTER), ("EOR", "long", MASTER_CHECK), ("CMP", "imm", 0xFF),
+          ("BNE", "uno"), ("LDA", "long", MASTER), ("ASL A",), ("ASL A",), ("ASL A",),
+          ("ORA", "long", MASTER), ("AND", "imm", CLEARED), ("CMP", "imm", CLEARED),
+          ("BNE", "uno"),
+          ("SEC",), ("RTS",)]
+    # pinkok (8-bit; carry = Bie-Bar is unlocked): all three leagues won on Standard or harder
+    # (a Master bit counts too)
+    a += ["pinkok:", ("LDA", "long", STANDARD), ("EOR", "long", STANDARD_CHECK), ("CMP", "imm", 0xFF),
+          ("BEQ", "pkst"), ("LDA", "imm", 0x00), ("BRA", "pkor"),
+          "pkst:", ("LDA", "long", STANDARD),
+          "pkor:", ("STA", "long", TEMP),
+          ("LDA", "long", MASTER), ("EOR", "long", MASTER_CHECK), ("CMP", "imm", 0xFF), ("BNE", "pkno"),
+          ("LDA", "long", MASTER), ("ORA", "long", TEMP), ("STA", "long", TEMP),
+          "pkno:", ("LDA", "long", TEMP), ("AND", "imm", 0x07), ("CMP", "imm", 0x07), ("BNE", "pkn"),
+          ("SEC",), ("RTS",),
+          "pkn:", ("CLC",), ("RTS",)]
+    # dinok (8-bit; carry = Dinitial is unlocked): all three leagues won on Expert or Master
+    a += ["dinok:", ("LDA", "long", EXPERT), ("EOR", "long", EXPERT_CHECK), ("CMP", "imm", 0xFF),
+          ("BEQ", "dkst"), ("LDA", "imm", 0x00), ("BRA", "dkor"),
+          "dkst:", ("LDA", "long", EXPERT),
+          "dkor:", ("STA", "long", TEMP),
+          ("LDA", "long", MASTER), ("EOR", "long", MASTER_CHECK), ("CMP", "imm", 0xFF), ("BNE", "dkno"),
+          ("LDA", "long", MASTER), ("ORA", "long", TEMP), ("STA", "long", TEMP),
+          "dkno:", ("LDA", "long", TEMP), ("AND", "imm", 0x07), ("CMP", "imm", 0x07), ("BNE", "dkn"),
+          ("SEC",), ("RTS",),
+          "dkn:", ("CLC",), ("RTS",)]
     # --- the car select's setup (in place of $5A = table[$52]), after the maps are decoded
+    # leagues (8-bit): the league menu's won leagues in gold (Master) or green (any class)
+    a += ["leagues:", ("LDA", "long", MASTER), ("EOR", "long", MASTER_CHECK), ("CMP", "imm", 0xFF),
+          ("BEQ", "lgok"), ("RTS",),
+          "lgok:"]
+    a += dma(bike.GREEN_TILES, BG_CHR + 16 * GREEN_TILE0, len(green_font()[0]))
+    pal = {}
+    for first, (chosen, others) in LEAGUE_COLOURS.items():
+        for p, cols in ((2, chosen), (3, others)):
+            pal[16 * p + first] = 0                         # the font's 1: black
+            for k, c in enumerate(cols):
+                pal[16 * p + first + 1 + k] = g.rgb15(tuple(v * 8 for v in c))
+    for e, w in pal.items():
+        a += [("LDA", "imm", w & 0xFF), ("STA", "long", 0x7E0500 + 2 * e),
+              ("LDA", "imm", w >> 8), ("STA", "long", 0x7E0500 + 2 * e + 1)]
+    def row(k, src, done):
+        vram = 0x400 + LEAGUE_ROWS[k] * 32 + LEAGUE_COL
+        return [("LDA", "imm", 0x00), ("STA", "long", 0x002115),           # low bytes only
+                ("LDA", "imm", vram & 0xFF), ("STA", "long", 0x002116),
+                ("LDA", "imm", vram >> 8), ("STA", "long", 0x002117),
+                ("LDA", "imm", 0x00), ("STA", "long", 0x004300), ("LDA", "imm", 0x18), ("STA", "long", 0x004301),
+                ("LDA", "imm", src & 0xFF), ("STA", "long", 0x004302),
+                ("LDA", "imm", (src >> 8) & 0xFF), ("STA", "long", 0x004303),
+                ("LDA", "imm", src >> 16), ("STA", "long", 0x004304),
+                ("LDA", "imm", LEAGUE_LEN), ("STA", "long", 0x004305),
+                ("LDA", "imm", 0x00), ("STA", "long", 0x004306),
+                ("LDA", "imm", 0x01), ("STA", "long", 0x00420B), ("JMP", "abs", done)]
+    for k in range(len(LEAGUE_ROWS)):
+        green = bike.GREEN_ROWS + LEAGUE_LEN * k
+        gold = green + LEAGUE_LEN * len(LEAGUE_ROWS)
+        a += [("LDA", "long", MASTER), ("AND", "imm", 0x01 << k), ("BEQ", f"lgg{k}")]
+        a += row(k, gold, f"lgn{k}")
+        a += [f"lgg{k}:", ("LDA", "long", MASTER), ("AND", "imm", 0x08 << k), ("BNE", f"lg{k}"),
+              ("JMP", "abs", f"lgn{k}"), f"lg{k}:"]
+        a += row(k, green, f"lgn{k}")
+        a += [f"lgn{k}:"]
+    a += [("LDA", "imm", 0x80), ("STA", "long", 0x002115), ("RTS",)]
     a += ["setup:", ("PHP",), ("SEP", "imm", 0x30),
           ("LDA", "imm", 0x00), ("STA", "long", SEDAN), ("STA", "long", HUE_DIRTY),
-          ("STA", "long", FLY),
+          ("STA", "long", FLY), ("STA", "long", BIKE), ("STA", "long", ARROW_PEND),
+          ("STA", "long", BIEBAR), ("STA", "long", DINITIAL),
           ("LDX", "dp", 0x52), ("LDA", "longx", 0x03867B), ("STA", "dp", 0x5A),
-          ("JSR", "abs", "unlocked"), ("BCS", "sfive"),
-          ("LDA", "imm", 0x00), ("STA", "long", MENU5), ("PLP",), ("RTL",),
-          "sfive:", ("LDA", "imm", MENU5_VALUE), ("STA", "long", MENU5),
-          ("LDA", "imm", 0x03), ("STA", "long", PANEL_WANT), ("STA", "long", PANEL_HAVE)]
-    a += dma(PANELS, 0x1000, 0x2000) + dma(DIM_TILES, DIM_VRAM, 15 * 32)
-    for s in range(4):
-        a += dma(PURPLE + 14 * s, s * 0x400 + 5 * 32 + 2, 14)
-    for e, c in DIM_FIXED.items():          # BG palette 1's spare entries: the dim icon's
-        w = g.rgb15(tuple(v * g.MENU_DIM for v in c))
-        a += [("LDA", "imm", w & 0xFF), ("STA", "long", 0x7E0500 + 2 * (16 + e)),
-              ("LDA", "imm", w >> 8), ("STA", "long", 0x7E0500 + 2 * (16 + e) + 1)]
+          ("JSR", "abs", "leagues"),
+          ("LDA", "imm", 0x0F), ("STA", "long", P2MASK),     # the sedan: all four
+          ("JSR", "abs", "unlocked"), ("BCS", "sset"),
+          ("LDA", "imm", 0x00), ("STA", "long", P2MASK),     # else the ladder's highest step
+          ("JSR", "abs", "bikeok"), ("BCC", "snobk"), ("LDA", "imm", 0x01), ("STA", "long", P2MASK),
+          "snobk:", ("JSR", "abs", "pinkok"), ("BCC", "snopk"), ("LDA", "imm", 0x03), ("STA", "long", P2MASK),
+          "snopk:", ("JSR", "abs", "dinok"), ("BCC", "sset"), ("LDA", "imm", 0x07), ("STA", "long", P2MASK),
+          "sset:", ("LDA", "long", P2MASK), ("BNE", "spage2"),
+          ("STA", "long", MENU5), ("PLP",), ("RTL",),
+          # a second page: its dim icons (in BG palettes 0, 1 and 4's spare entries), the
+          # hyphen, the arrows
+          "spage2:", ("LDA", "imm", MENU5_VALUE), ("STA", "long", MENU5)]
+    a += dma(DIM_TILES, DIM_VRAM, 15 * 32) + dma(bike.DIM_TILES, BIKE_DIM_VRAM, 15 * 32)
+    a += dma(biebar.DIM_TILES, BIEBAR_DIM_VRAM, 15 * 32) + dma(dinitial.DIM_TILES, DINITIAL_DIM_VRAM, 15 * 32)
+    a += dma(biebar.HYPHEN, BG_CHR + 16 * HYPHEN, 32) + dma(biebar.HYPHEN + 32, BG_CHR + 16 * (HYPHEN + 0x10), 32)
+    pal = {16 + e: g.rgb15(tuple(v * g.MENU_DIM for v in c)) for e, c in DIM_FIXED.items()}
+    pal.update({16 * BIKE_DIM_PAL + 8 + j: g.rgb15(c) for j, c in enumerate(bike_dim()[1])})
+    for e, w in pal.items():
+        a += [("LDA", "imm", w & 0xFF), ("STA", "long", 0x7E0500 + 2 * e),
+              ("LDA", "imm", w >> 8), ("STA", "long", 0x7E0500 + 2 * e + 1)]
+    a += [("LDA", "imm", 0x03), ("STA", "long", PANEL_WANT), ("STA", "long", PANEL_HAVE)]
+    a += dma(bike.ARROWS, BG_CHR + 16 * ARROW_TILE, 32)
+    for w in ARROW_BG1:                     # the down arrow under the first page's list
+        a += dma(ARROW_WORDS, w, 2)
     a += [("PLP",), ("RTL",)]
     # --- the cursor (state 1, 8-bit): carry set and X = the new row if it moved
     a += ["cursor:", ("PHP",), ("SEP", "imm", 0x30),
           ("LDA", "imm", 0x03), ("STA", "long", TEMP),
           ("LDA", "long", MENU5), ("CMP", "imm", MENU5_VALUE), ("BNE", "cmax"),
-          ("LDA", "imm", 0x04), ("STA", "long", TEMP),
+          ("LDA", "long", P2MASK), ("TAX",), ("LDA", "longx", "p2n"),       # and the second page's
+          ("CLC",), ("ADC", "imm", 0x03), ("STA", "long", TEMP),
           "cmax:", ("LDX", "dp", 0x5A),
           ("LDA", "dp", 0x68), ("AND", "imm", 0x20), ("BNE", "csel"),
           ("LDA", "dp", 0x68), ("AND", "imm", 0x08), ("BNE", "cup"),
@@ -404,29 +670,63 @@ def program(next_nmi, view_bank_code, get_car):
           "cdown:", ("TXA",), ("CMP", "long", TEMP), ("BEQ", "cno"),
           "cinc:", ("INX",),
           "cyes:", ("PLP",), ("SEC",), ("RTL",)]
-    # setcar (X = the row): $52, the sedan flag, which panel screen 3 shows
+    # setcar (X = the row): $52, the second-page cars' flags, which panel screen 3 shows
+    # (PANEL_WANT: 3 the game's own, 4 on a second-page screen's number + 4)
+    pal4 = lambda src, n=BIEBAR_DIM_PAL: [("REP", "imm", 0x20)] + [x for e in range(1, 16) for x in (
+        ("LDA", "long", src + 2 * e), ("STA", "long", 0x7E0500 + 2 * (16 * n + e)))] + \
+        [("SEP", "imm", 0x20)]
+    # (BG palette 4: Bie-Bar's dim icon's colours on the second page, Axel's on the first, in
+    # the buffer here rather than in the NMI, whose swap fills its vblank; the flags before
+    # PANEL_WANT, so the NMI never sees the new screen with the old car)
     a += ["setcar:", ("PHP",), ("SEP", "imm", 0x30),
           ("LDA", "longx", "rows"), ("STA", "dp", 0x52),
-          ("CPX", "imm", 0x04), ("BNE", "scnot"),
-          ("LDA", "imm", SEDAN_VALUE), ("STA", "long", SEDAN),
-          ("LDA", "imm", 0x04), ("STA", "long", PANEL_WANT), ("PLP",), ("RTL",),
-          "scnot:", ("LDA", "imm", 0x00), ("STA", "long", SEDAN),
-          ("LDA", "imm", 0x03), ("STA", "long", PANEL_WANT),
-          ("LDA", "imm", 0x01), ("STA", "long", HUE_DIRTY), ("PLP",), ("RTL",)]
-    # scroll (8-bit): BG2's screen for the row (the fifth shares the fourth's)
+          ("LDA", "imm", 0x00), ("STA", "long", BIKE), ("STA", "long", SEDAN), ("STA", "long", BIEBAR),
+          ("STA", "long", DINITIAL),
+          ("CPX", "imm", 0x04), ("BCC", "scp1"), ("JMP", "abs", "scp2"), "scp1:"]
+    a += pal4(AXEL_MENU_PAL) + pal4(PAL5_MENU, DINITIAL_DIM_PAL)
+    a += [("LDA", "imm", 0x01), ("STA", "long", HUE_DIRTY),
+          ("LDA", "imm", 0x03), ("STA", "long", PANEL_WANT), ("PLP",), ("RTL",),
+          "scp2:", ("TXA",), ("SEC",), ("SBC", "imm", 0x04), ("STA", "long", TEMP),
+          ("LDA", "long", P2MASK), ("ASL A",), ("ASL A",), ("CLC",), ("ADC", "long", TEMP), ("TAX",),
+          ("LDA", "longx", "p2car"), ("BEQ", "scbk"), ("CMP", "imm", 0x01), ("BEQ", "scpk"),
+          ("CMP", "imm", 0x02), ("BEQ", "scdn"),
+          ("LDA", "imm", SEDAN_VALUE), ("STA", "long", SEDAN), ("BRA", "scwant"),
+          "scdn:", ("LDA", "imm", DINITIAL_VALUE), ("STA", "long", DINITIAL), ("BRA", "schd"),
+          "scbk:", ("LDA", "imm", BIKE_VALUE), ("STA", "long", BIKE), ("BRA", "schd"),
+          "scpk:", ("LDA", "imm", BIEBAR_VALUE), ("STA", "long", BIEBAR),
+          "schd:", ("LDA", "imm", 0x01), ("STA", "long", HUE_DIRTY),
+          "scwant:"]
+    a += pal4(biebar.MENU_PAL) + pal4(dinitial.MENU_PAL, DINITIAL_DIM_PAL)
+    a += [("LDA", "longx", "p2scr"), ("CLC",), ("ADC", "imm", 0x04), ("STA", "long", PANEL_WANT),
+          ("PLP",), ("RTL",)]
+    # scroll (8-bit): BG2's screen for the row (the second page's share the fourth's)
     a += ["scroll:", ("LDX", "dp", 0x5A), ("CPX", "imm", 0x04), ("BCC", "scok"), ("LDX", "imm", 0x03),
           "scok:", ("LDA", "longx", 0x038AD1), ("STA", "dp", 0x7A), ("STZ", "dp", 0x79),
           ("LDA", "longx", 0x038AD5), ("STA", "dp", 0x7C), ("STZ", "dp", 0x7B), ("RTL",)]
     # spritey (16-bit A on entry): the highlighted car's bottom y for the row
     a += ["spritey:", ("PHP",), ("SEP", "imm", 0x20), ("LDX", "dp", 0x5A),
-          ("LDA", "long", MENU5), ("CMP", "imm", MENU5_VALUE), ("BEQ", "syfive"),
+          ("CPX", "imm", 0x04), ("BCS", "sypage"),
           ("LDA", "longx", 0x038B0A), ("PLP",), ("RTL",),
-          "syfive:", ("LDA", "longx", "ytab"), ("PLP",), ("RTL",)]
-    # yespos (8-bit): X = the row's YES/NO position index (the fifth: the fourth's screen)
+          "sypage:", ("LDA", "longx", "p2y"), ("PLP",), ("RTL",)]   # the second page's
+    # yespos (8-bit): X = the row's YES/NO position index (the second page's: the fourth's screen)
     a += ["yespos:", ("LDA", "dp", 0x5A), ("CMP", "imm", 0x04), ("BCC", "ypok"), ("LDA", "imm", 0x03),
           "ypok:", ("ASL A",), ("TAX",), ("RTL",)]
     # viewbank (as taxi_gfx's, DB = $02): the sedan's car-select views on the menus
-    a += ["viewbank:", ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BNE", "vborig"),
+    a += ["viewbank:", ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE), ("BNE", "vbpk"),
+          ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BNE", "vbdo"),
+          ("LDA", "imm", dinitial.VIEW_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", "vbset2"),
+          ("LDA", "imm", dinitial.VIEW_BANKS[0]),
+          "vbset2:", ("STA", "long", 0x7E0AF0), ("RTL",),
+          "vbdo:", ("JML", "long", view_bank_code),
+          "vbpk:", ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BNE", "vbbk"),
+          ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BNE", "vborig"),
+          ("LDA", "imm", biebar.VIEW_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", "vbset"),
+          ("LDA", "imm", biebar.VIEW_BANKS[0]), ("BRA", "vbset"),
+          "vbbk:", ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BNE", "vbsed"),
+          ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BNE", "vborig"),
+          ("LDA", "imm", bike.VIEW_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", "vbset"),
+          ("LDA", "imm", bike.VIEW_BANKS[0]), ("BRA", "vbset"),
+          "vbsed:", ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BNE", "vborig"),
           ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BNE", "vborig"),
           ("LDA", "imm", VIEW_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", "vbset"),
           ("LDA", "imm", VIEW_BANKS[0]),
@@ -442,6 +742,30 @@ def program(next_nmi, view_bank_code, get_car):
           ("EOR", "imm", 0xFF), ("STA", "long", MASTER_CHECK),
           ("LDA", "imm", FLY_VALUE), ("STA", "long", FLY),           # the flyover (flyover.py)
           ("PLP",), ("JML", "long", 0x839CB2)]
+    # cleared: a league won (the ending's first step, any class): its bit for the bike's unlock
+    a += ["cleared:", ("PHP",), ("SEP", "imm", 0x30),
+          ("LDA", "long", MASTER), ("EOR", "long", MASTER_CHECK), ("CMP", "imm", 0xFF), ("BEQ", "clok"),
+          ("LDA", "imm", 0x00), ("STA", "long", MASTER),
+          "clok:", ("LDA", "dp", 0x90), ("AND", "imm", 0x03), ("TAX",),
+          ("LDA", "longx", "bits"), ("ASL A",), ("ASL A",), ("ASL A",),
+          ("ORA", "long", MASTER), ("STA", "long", MASTER),
+          ("EOR", "imm", 0xFF), ("STA", "long", MASTER_CHECK),
+          ("LDA", "dp", 0x57), ("BEQ", "cldone"),          # Standard or harder: Bie-Bar's bit
+          ("LDA", "long", STANDARD), ("EOR", "long", STANDARD_CHECK), ("CMP", "imm", 0xFF), ("BEQ", "clsok"),
+          ("LDA", "imm", 0x00), ("STA", "long", STANDARD),
+          "clsok:", ("LDA", "long", STANDARD), ("ORA", "longx", "bits"), ("STA", "long", STANDARD),
+          ("EOR", "imm", 0xFF), ("STA", "long", STANDARD_CHECK),
+          ("LDA", "dp", 0x57), ("CMP", "imm", 0x02), ("BCC", "cldone"),   # Expert (or Master): Dinitial's
+          ("LDA", "long", EXPERT), ("EOR", "long", EXPERT_CHECK), ("CMP", "imm", 0xFF), ("BEQ", "cleok"),
+          ("LDA", "imm", 0x00), ("STA", "long", EXPERT),
+          "cleok:", ("LDA", "long", EXPERT), ("ORA", "longx", "bits"), ("STA", "long", EXPERT),
+          ("EOR", "imm", 0xFF), ("STA", "long", EXPERT_CHECK),
+          "cldone:", ("PLP",), ("LDA", "dp", 0x57), ("CMP", "imm", 0x02), ("JML", "long", 0x839BA3)]
+    # drvcar (8-bit, as attract_demo's car reader in the driver sprite's routine): the driver's
+    # table, 4 for Bie-Bar (Gena; taxi_gfx.DRIVER_EXTRA)
+    a += ["drvcar:", ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BNE", "dvo"),
+          ("LDA", "imm", 0x04), ("RTL",),
+          "dvo:", ("JML", "long", get_car)]
     # race start: bank8 (8-bit A): the bank of the player's race tiles and lives icon
     a += ["bank8:", ("LDA", "dp", 0x51),
           "b8mod:", ("CMP", "imm", HUES), ("BCC", "b8m"), ("SBC", "imm", HUES), ("BRA", "b8mod"),
@@ -449,17 +773,44 @@ def program(next_nmi, view_bank_code, get_car):
           ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BNE", "b8n"),
           ("LDA", "imm", HUE_ON_VALUE), ("STA", "long", HUE_ON),
           ("LDA", "imm", BANK), ("RTL",),
-          "b8n:", ("LDA", "long", 0x000052), ("ORA", "imm", 0x08), ("RTL",)]
+          "b8n:", ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BNE", "b8p"),
+          ("LDA", "imm", HUE_ON_VALUE), ("STA", "long", HUE_ON),
+          ("LDA", "imm", bike.BANK), ("RTL",),
+          "b8p:", ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE), ("BNE", "b8q"),
+          ("LDA", "imm", HUE_ON_VALUE), ("STA", "long", HUE_ON),
+          ("LDA", "imm", dinitial.BANK), ("RTL",),
+          "b8q:", ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BNE", "b8t"),
+          ("LDA", "imm", HUE_ON_VALUE), ("STA", "long", HUE_ON),
+          ("LDA", "imm", biebar.BANK), ("RTL",),
+          "b8t:", ("LDA", "long", 0x000052), ("ORA", "imm", 0x08), ("RTL",)]
     # drift (16-bit A): the drift loader's car index
     a += ["drift:", ("LDA", "long", SEDAN), ("AND", "imm16", 0x00FF), ("CMP", "imm16", SEDAN_VALUE),
-          ("BNE", "drn"), ("LDA", "imm16", DRIFT_INDEX), ("RTL",),
+          ("BNE", "drb"), ("LDA", "imm16", DRIFT_INDEX), ("RTL",),
+          "drb:", ("LDA", "long", BIKE), ("AND", "imm16", 0x00FF), ("CMP", "imm16", BIKE_VALUE),
+          ("BNE", "drp"), ("LDA", "imm16", bike.DRIFT_INDEX), ("RTL",),
+          "drp:", ("LDA", "long", DINITIAL), ("AND", "imm16", 0x00FF), ("CMP", "imm16", DINITIAL_VALUE),
+          ("BNE", "drq"), ("LDA", "imm16", dinitial.DRIFT_INDEX), ("RTL",),
+          "drq:", ("LDA", "long", BIEBAR), ("AND", "imm16", 0x00FF), ("CMP", "imm16", BIEBAR_VALUE),
+          ("BNE", "drn"), ("LDA", "imm16", biebar.DRIFT_INDEX), ("RTL",),
           "drn:", ("JSL", "long", get_car), ("AND", "imm16", 0x0003), ("RTL",)]   # (the demo's car in the demo)
     # jump (16-bit A, as at $F15B): the jump view's source
     a += ["jump:", ("LDA", "long", SEDAN), ("AND", "imm16", 0x00FF), ("CMP", "imm16", SEDAN_VALUE),
           ("BNE", "jn"),
           ("LDA", "imm16", JUMP >> 16), ("STA", "abs", 0x0AF0),
           ("LDA", "imm16", JUMP & 0xFFFF), ("STA", "abs", 0x0AF8), ("RTL",),
-          "jn:", ("db", bytes.fromhex("ad52000aa8b96af18df80a")), ("RTL",)]
+          "jn:", ("LDA", "long", BIKE), ("AND", "imm16", 0x00FF), ("CMP", "imm16", BIKE_VALUE),
+          ("BNE", "jt"),
+          ("LDA", "imm16", bike.JUMP >> 16), ("STA", "abs", 0x0AF0),
+          ("LDA", "imm16", bike.JUMP & 0xFFFF), ("STA", "abs", 0x0AF8), ("RTL",),
+          "jt:", ("LDA", "long", DINITIAL), ("AND", "imm16", 0x00FF), ("CMP", "imm16", DINITIAL_VALUE),
+          ("BNE", "ju"),
+          ("LDA", "imm16", dinitial.JUMP >> 16), ("STA", "abs", 0x0AF0),
+          ("LDA", "imm16", dinitial.JUMP & 0xFFFF), ("STA", "abs", 0x0AF8), ("RTL",),
+          "ju:", ("LDA", "long", BIEBAR), ("AND", "imm16", 0x00FF), ("CMP", "imm16", BIEBAR_VALUE),
+          ("BNE", "jg"),
+          ("LDA", "imm16", biebar.JUMP >> 16), ("STA", "abs", 0x0AF0),
+          ("LDA", "imm16", biebar.JUMP & 0xFFFF), ("STA", "abs", 0x0AF8), ("RTL",),
+          "jg:", ("db", bytes.fromhex("ad52000aa8b96af18df80a")), ("RTL",)]
     # --- the NMI (8-bit, DB = 0)
     a += ["nmi:", ("PHP",), ("SEP", "imm", 0x30),
           # the hue's clock: the player's speed in a race ($54 = 2), steady elsewhere
@@ -482,23 +833,58 @@ def program(next_nmi, view_bank_code, get_car):
           "nrace:", ("LDA", "dp", 0x54), ("BEQ", "nskip"),
           ("LDA", "long", HUE_ON), ("CMP", "imm", HUE_ON_VALUE), ("BNE", "nskip"),
           ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BEQ", "non"),
+          ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BNE", "nrdn"),
+          ("JSR", "abs", "pinkrace"), ("JMP", "abs", "nout"),
+          "nrdn:", ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE), ("BNE", "nrbk"),
+          ("JSR", "abs", "dinirace"), ("JMP", "abs", "nout"),
+          "nrbk:", ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BNE", "nskip"),
+          ("JSR", "abs", "bikerace"), ("JMP", "abs", "nout"),
           "nskip:", ("JMP", "abs", "nout"),
           "non:", ("JSR", "abs", "hue4"), ("JMP", "abs", "nout")]
-    # the menus with the fifth row: the panel swap, the dim icon's paint, the sedan's hue
-    a += ["nmenu:", ("LDA", "long", PANEL_WANT), ("CMP", "long", PANEL_HAVE), ("BNE", "nswap"),
+    # the menus with a second page: the panel swap, the dim icon's paint, the sedan's hue
+    a += ["nmenu:", ("LDA", "long", ARROW_PEND), ("BNE", "narrgo"), ("JMP", "abs", "narrok"),
+          "narrgo:", ("CMP", "imm", 0x01), ("BEQ", "narron"), ("JMP", "abs", "narroff"),
+          "narron:"]
+    a += [x for w in ARROW_BG1 for x in dma(ARROW_WORDS, w, 2, ch=2)]           # the first page:
+    a += [x for w in ARROW_UP_BG1 for x in dma(ARROW_WORDS + 2, w, 2, ch=2)]    # down, not up
+    a += [("JMP", "abs", "narrdone"), "narroff:"]
+    a += [x for w in ARROW_BG1 for x in dma(ARROW_WORDS + 2, w, 2, ch=2)]       # the second:
+    a += [x for w in ARROW_UP_BG1 for x in dma(ARROW_WORDS + 4, w, 2, ch=2)]    # up, not down
+    a += ["narrdone:", ("LDA", "imm", 0x00), ("STA", "long", ARROW_PEND),
+          "narrok:", ("LDA", "long", PANEL_WANT), ("CMP", "long", PANEL_HAVE), ("BNE", "nswap"),
           ("JMP", "abs", "npanel"),
-          "nswap:", ("STA", "long", PANEL_HAVE), ("CMP", "imm", 0x04), ("BNE", "ngus"),
-          ("JMP", "abs", "nsedanp"),
-          "ngus:"]
+          "nswap:", ("STA", "long", PANEL_HAVE), ("CMP", "imm", 0x03), ("BNE", "np2"),
+          ("JMP", "abs", "np1"),
+          # a second-page screen: by its number, from the tables; the chosen car's stat tiles
+          "np2:", ("SEC",), ("SBC", "imm", 0x04), ("TAX",),
+          ("LDA", "imm", 0x80), ("STA", "long", 0x002115),
+          ("LDA", "imm", 0x00), ("STA", "long", 0x002116), ("LDA", "imm", 0x1C), ("STA", "long", 0x002117),
+          ("LDA", "imm", 0x01), ("STA", "long", 0x004320), ("LDA", "imm", 0x18), ("STA", "long", 0x004321),
+          ("LDA", "longx", "sclo"), ("STA", "long", 0x004322),
+          ("LDA", "longx", "schi"), ("STA", "long", 0x004323),
+          ("LDA", "longx", "scbn"), ("STA", "long", 0x004324),
+          ("LDA", "imm", 0x00), ("STA", "long", 0x004325), ("LDA", "imm", 0x08), ("STA", "long", 0x004326),
+          ("LDA", "imm", 0x04), ("STA", "long", 0x00420B)]
     def stat_tiles(src):
         out, off = [], 0
         for first, n in STAT_RUNS:
             out += dma(src + off, BG_CHR + 16 * first, 32 * n, ch=2)
             off += 32 * n
         return out
-    a += dma(PANELS + 3 * 0x800, 0x1C00, 0x800, ch=2) + stat_tiles(STAT_GUS)
-    a += [("JMP", "abs", "npanel"), "nsedanp:"]
-    a += dma(PANELS + 4 * 0x800, 0x1C00, 0x800, ch=2) + stat_tiles(STAT_TILES)
+    arrows = lambda on: [("LDA", "imm", 1 if on else 2), ("STA", "long", ARROW_PEND)]
+    a += arrows(False)
+    a += [("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BNE", "nstb"),
+          ("JMP", "abs", "nsts")]
+    a += ["nstb:", ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BEQ", "nstbk"),
+          ("JMP", "abs", "nstp"), "nstbk:"]
+    a += stat_tiles(bike.STAT_TILES) + [("JMP", "abs", "npanel"), "nstp:",
+                                        ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE),
+                                        ("BNE", "nstpk"), ("JMP", "abs", "nstd"), "nstpk:"]
+    a += stat_tiles(biebar.STAT_TILES) + [("JMP", "abs", "npanel"), "nstd:"]
+    a += stat_tiles(dinitial.STAT_TILES) + [("JMP", "abs", "npanel"), "nsts:"]
+    a += stat_tiles(STAT_TILES) + [("JMP", "abs", "npanel")]
+    # the first page: the game's own fourth-row screen and Gus's tiles, Axel's dim colours
+    a += ["np1:"] + arrows(True) + dma(bike.ORIG3, 0x1C00, 0x800, ch=2) + stat_tiles(STAT_GUS)
     a += ["npanel:", ("REP", "imm", 0x30), ("LDA", "long", HUE_STEP), ("AND", "imm16", 0x00FF),
           ("ASL A",), ("PHA",), ("ASL A",), ("CLC",),
           ("db", bytes([0x63, 0x01])),      # ADC 1,S: step * 6
@@ -513,10 +899,34 @@ def program(next_nmi, view_bank_code, get_car):
     for k, e in enumerate((3, 5, 8)):       # the header and box: BG palette 0 colours 3-5
         a += [("LDA", "longx", HUE_TABLE + 2 * e), ("STA", "abs", 0x0506 + 2 * k)]
     a += [("SEP", "imm", 0x30), ("LDA", "imm", 0x01), ("STA", "long", HUE_DIRTY), ("JMP", "abs", "nout"),
-          "nmrest:", ("LDA", "long", HUE_DIRTY), ("BEQ", "nout"),
+          "nmrest:", ("LDA", "long", BIKE), ("CMP", "imm", BIKE_VALUE), ("BEQ", "nmbike"),
+          ("LDA", "long", BIEBAR), ("CMP", "imm", BIEBAR_VALUE), ("BNE", "nmrest3"),
+          ("JMP", "abs", "nmpink"),
+          "nmrest3:", ("LDA", "long", DINITIAL), ("CMP", "imm", DINITIAL_VALUE), ("BNE", "nmrest2"),
+          ("JMP", "abs", "nmdini"),
+          "nmrest2:", ("JMP", "abs", "nmaxel"),
+          "nmbike:", ("REP", "imm", 0x30)] + \
+         [x for e in range(1, 16) for x in (("LDA", "long", bike.MENU_PAL + 2 * e),
+                                            ("STA", "abs", 0x0680 + 2 * e))] + \
+         [x for k, c in enumerate(BIKE_HEADER_COLOURS) for x in (("LDA", "imm16", g.rgb15(c)),
+                                                                 ("STA", "abs", 0x0506 + 2 * k))] + \
+         [("SEP", "imm", 0x30), ("LDA", "imm", 0x01), ("STA", "long", HUE_DIRTY), ("JMP", "abs", "nout"),
+          "nmdini:", ("REP", "imm", 0x30)] + \
+         [x for e in range(1, 16) if e != TAIL for x in (("LDA", "long", dinitial.RACE_PAL + 2 * e),
+                                                        ("STA", "abs", 0x0680 + 2 * e))] + \
+         [x for k, c in enumerate(DINITIAL_HEADER_COLOURS) for x in (("LDA", "imm16", g.rgb15(c)),
+                                                                     ("STA", "abs", 0x0506 + 2 * k))] + \
+         [("SEP", "imm", 0x30), ("LDA", "imm", 0x01), ("STA", "long", HUE_DIRTY), ("JMP", "abs", "nout"),
+          "nmpink:", ("REP", "imm", 0x30)] + \
+         [x for e in range(1, 16) if e != TAIL for x in (("LDA", "long", biebar.RACE_PAL + 2 * e),
+                                                        ("STA", "abs", 0x0680 + 2 * e))] + \
+         [x for k, c in enumerate(BIEBAR_HEADER_COLOURS) for x in (("LDA", "imm16", g.rgb15(c)),
+                                                                   ("STA", "abs", 0x0506 + 2 * k))] + \
+         [("SEP", "imm", 0x30), ("LDA", "imm", 0x01), ("STA", "long", HUE_DIRTY), ("JMP", "abs", "nout"),
+          "nmaxel:", ("LDA", "long", HUE_DIRTY), ("BEQ", "nout"),
           ("LDA", "imm", 0x00), ("STA", "long", HUE_DIRTY),
           ("REP", "imm", 0x30)]
-    for e in PAINT_WORDS:                   # Axel's own palette 4 back
+    for e in range(1, 16):                  # Axel's own palette 4 back (the bike's sets 1 too)
         a += [("LDA", "long", PALETTE_ROM_LONG + 2 * e), ("STA", "abs", 0x0680 + 2 * e)]
     a += [("SEP", "imm", 0x30),
           "nout:", ("PLP",), ("JML", "long", next_nmi)]
@@ -540,8 +950,43 @@ def program(next_nmi, view_bank_code, get_car):
         a += [("LDA", "longx", HUE_TABLE + 2 * e), ("STA", "abs", 0x0680 + 2 * e),
               ("STA", "abs", 0x0780 + 2 * e)]
     a += [("SEP", "imm", 0x30), ("RTS",)]
+    # bikerace (8-bit in, out): the bike's race palette in palette 4, both copies (not 7,
+    # which the game pulses)
+    a += ["bikerace:", ("REP", "imm", 0x30)]
+    for e in range(1, 16):
+        if e != TAIL:
+            a += [("LDA", "long", bike.RACE_PAL + 2 * e), ("STA", "abs", 0x0680 + 2 * e),
+                  ("STA", "abs", 0x0780 + 2 * e)]
+    a += [("SEP", "imm", 0x30), ("RTS",)]
+    # pinkrace: Bie-Bar's race palette in palette 4, both copies (as bikerace)
+    a += ["pinkrace:", ("REP", "imm", 0x30)]
+    for e in range(1, 16):
+        if e != TAIL:
+            a += [("LDA", "long", biebar.RACE_PAL + 2 * e), ("STA", "abs", 0x0680 + 2 * e),
+                  ("STA", "abs", 0x0780 + 2 * e)]
+    a += [("SEP", "imm", 0x30), ("RTS",)]
+    # dinirace: Dinitial's race palette in palette 4, both copies (as bikerace)
+    a += ["dinirace:", ("REP", "imm", 0x30)]
+    for e in range(1, 16):
+        if e != TAIL:
+            a += [("LDA", "long", dinitial.RACE_PAL + 2 * e), ("STA", "abs", 0x0680 + 2 * e),
+                  ("STA", "abs", 0x0780 + 2 * e)]
+    a += [("SEP", "imm", 0x30), ("RTS",)]
+    # the second page's tables: by set (4 a set), each row's car and screen; by set, its
+    # count; by row, the car's y; by screen, its address
+    p2car, p2scr, p2n = bytearray([0xFF] * 64), bytearray([0xFF] * 64), bytearray(16)
+    for k, (m, i, cars) in enumerate(PAGE2_SCREENS):
+        p2car[4 * m + i] = P2_CARS.index(cars[i])
+        p2scr[4 * m + i] = k
+        p2n[m] = len(cars)
+    addrs = [PAGE2 + 0x800 * k for k in range(len(PAGE2_SCREENS))]
+    assert len(ROWS) == 4 + len(P2_CARS), "a row for each second-page car"
     a += ["code:", ("db", bytes(CHEAT_CODE)), "rows:", ("db", bytes(ROWS)),
-          "ytab:", ("db", bytes(ROW_Y5)), "bits:", ("db", bytes([1, 2, 4, 0]))]
+          "bits:", ("db", bytes([1, 2, 4, 0])),
+          "p2car:", ("db", bytes(p2car)), "p2scr:", ("db", bytes(p2scr)), "p2n:", ("db", bytes(p2n)),
+          "p2y:", ("db", bytes([0] * 4 + PAGE2_Y)),
+          "sclo:", ("db", bytes(x & 0xFF for x in addrs)), "schi:", ("db", bytes((x >> 8) & 0xFF for x in addrs)),
+          "scbn:", ("db", bytes(x >> 16 for x in addrs))]
     return assemble(a, CODE_ADDR, CODE_BANK)
 
 
@@ -549,18 +994,37 @@ PALETTE_ROM_LONG = 0x0FCD80     # ROM $7CD80: Axel's race palette (OBJ palette 4
 
 
 def write_data(rom):
-    scr, purple = panels(rom)
-    p = g._rom_addr(PANELS)
-    assert set(rom[p:p + 5 * 0x800]) == {0xFF}
+    scr = panels(rom)
     for k, m in enumerate(scr):
-        rom[p + k * 0x800:p + (k + 1) * 0x800] = b"".join(w.to_bytes(2, "little") for w in m)
+        p = g._rom_addr(PAGE2 + 0x800 * k)
+        assert set(rom[p:p + 0x800]) == {0xFF}
+        rom[p:p + 0x800] = b"".join(w.to_bytes(2, "little") for w in m)
+    for addr, data in ((biebar.DIM_TILES, biebar_dim()), (dinitial.DIM_TILES, biebar_dim(dinitial)),
+                       (biebar.HYPHEN, b"".join(g.enc4(np.array([[int(ch) for ch in row] for row in t], np.uint8))
+                                                for t in HYPHEN_TILES))):
+        d = g._rom_addr(addr)
+        assert set(rom[d:d + len(data)]) == {0xFF}
+        rom[d:d + len(data)] = data
+    o3 = g._rom_addr(bike.ORIG3)          # the game's own fourth-row screen, as it decodes it
+    assert set(rom[o3:o3 + 0x800]) == {0xFF}
+    rom[o3:o3 + 0x800] = b"".join(w.to_bytes(2, "little") for w in decode_map(rom, 0x7B8B0)[3 * 1024:4 * 1024])
+    t = np.array([[int(ch) for ch in row] for row in ARROW], np.uint8)
+    a = g._rom_addr(bike.ARROWS)
+    rom[a:a + 32] = g.enc4(t)
+    rom[a + 0x20:a + 0x26] = b"".join(w.to_bytes(2, "little") for w in (ARROW_TILE, 0x00FF, 0x8000 | ARROW_TILE))
+    gt, gn = green_font(rom)
+    for addr, data in ((bike.GREEN_TILES, gt), (bike.GREEN_ROWS, gn)):
+        d = g._rom_addr(addr)
+        assert set(rom[d:d + len(data)]) == {0xFF}
+        rom[d:d + len(data)] = data
+    bt = bike_dim()[0]
+    d = g._rom_addr(bike.DIM_TILES)
+    assert set(rom[d:d + len(bt)]) == {0xFF}
+    rom[d:d + len(bt)] = bt
     tiles, _ = dim_icon_tiles()
     d = g._rom_addr(DIM_TILES)
     assert set(rom[d:d + len(tiles)]) == {0xFF}
     rom[d:d + len(tiles)] = tiles
-    q = g._rom_addr(PURPLE)
-    for s, row in enumerate(purple):
-        rom[q + 14 * s:q + 14 * s + 14] = b"".join(w.to_bytes(2, "little") for w in row)
     h = dim_hue_table()
     d = g._rom_addr(DIM_HUE)
     assert set(rom[d:d + len(h)]) == {0xFF}
@@ -584,7 +1048,7 @@ def apply(rom, log=print):
     code, labels = program(next_nmi, view_bank_code, get_car)
     assert labels["title"] == CODE_ADDR, "sound_test.py calls the title routine here"
     base = lorom(CODE_BANK, CODE_ADDR)
-    assert all(b == 0xFF for b in rom[base:base + len(code)]), "bank $13 isn't free there"
+    assert all(b == 0xFF for b in rom[base:base + len(code)]), "its bank isn't free there"
     assert CODE_ADDR + len(code) <= 0xFF00
     rom[base:base + len(code)] = code
 
@@ -611,7 +1075,11 @@ def apply(rom, log=print):
     _hook(rom, HOOK_YESNO, jsl("yespos"))
     # the Master ending
     _hook(rom, HOOK_MASTER, jml("master") + bytes([0xEA] * 4))
-    log(f"sedan: car select fifth row, title cheat, Master flag, race hooks and hue cycle; "
+    _hook(rom, HOOK_CLEARED, jml("cleared"))
+    # the driver sprite's car: Bie-Bar's table (the reader's JSL, then AND #3 -> #7)
+    _hook(rom, (0x12, 0xE14E, bytes([0x22]) + get_car.to_bytes(3, "little") + bytes.fromhex("2903")),
+          jsl("drvcar") + bytes.fromhex("2907"))
+    log(f"sedan: car select second page, title cheat, Master and league flags, race hooks and hue cycle; "
         f"{len(code)} bytes at ${CODE_BANK:02X}:{CODE_ADDR:04X}")
 
 

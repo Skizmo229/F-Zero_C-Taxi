@@ -78,6 +78,7 @@ TRAFFIC = {
 }
 PAINT = (1.0, 0.0, 1.0)         # the traffic turntables' paint: a marker, lit, for taxi_gfx
 
+
 # Tail lights (from the record after the cars' in the exe), already placed in car space:
 # name -> (normal, braking). The Mercury's are its rear light pods with the lenses.
 LIGHTS = {"cadillac": (14, 15), "impala": (28, 29), "mustang": (56, 57), "mercury": (42, 43)}
@@ -120,6 +121,144 @@ DRIVERS = {
                     torso_len=4.8, upper_len=2.0, fore_len=2.4, hand_len=1.2,
                     **_seat(8.96, 4.55)),
 }
+
+# Bie-Bar, the unlockable pink Cadillac: Axel's Cadillac with Gena at the wheel (her parts,
+# seated at the Cadillac's wheel), its yellow paint turned pink and her red hair blonde. The
+# changes are to the textures, made while it's drawn (Set.look): every yellow pixel of the
+# body's textures, and every red one of Gena's head texture but for her lips (a box in it).
+LOOKS = {"biebar": dict(car="cadillac", paint=(127, 130, 133), paint_hue=0.925, paint_sat=0.85,
+                        hair=270, lips=(50, 4, 80, 22),
+                        blonde=((250, 214, 118), (255, 250, 200)),
+                        marker=(0.0, 0.0, 1.0))}     # its lenses' marker: blue (its paint is pink)
+DRIVERS["biebar"] = dict(DRIVERS["mustang"], **_seat(7.75, 2.8))
+
+
+def _base(name):
+    """The model a car is drawn from (LOOKS: another car's, recoloured)."""
+    return LOOKS[name]["car"] if name in LOOKS else name
+
+
+def _recolour(img, look, tex):
+    """A texture as LOOKS[look] has it: yellow paint -> pink, red hair -> blonde."""
+    import colorsys
+    L = LOOKS[look]
+    a = np.asarray(img.convert("RGBA")).astype(np.float32) / 255
+    rgb = a[..., :3]
+    mx, mn = rgb.max(-1), rgb.min(-1)
+    v = mx
+    sat = np.where(mx > 0, (mx - mn) / np.maximum(mx, 1e-6), 0)
+    hsv = np.vectorize(lambda r, g, b: colorsys.rgb_to_hsv(r, g, b)[0])
+    hue = hsv(rgb[..., 0], rgb[..., 1], rgb[..., 2])
+    out = rgb.copy()
+    if tex in L["paint"]:
+        m = (hue > 0.08) & (hue < 0.2) & (sat > 0.35) & (v > 0.2)
+        to = np.vectorize(lambda s_, v_: colorsys.hsv_to_rgb(L["paint_hue"], s_, v_), otypes=[object])
+        for y, x in zip(*np.nonzero(m)):
+            out[y, x] = colorsys.hsv_to_rgb(L["paint_hue"], sat[y, x] * L["paint_sat"], min(1.0, v[y, x] * 1.05))
+    if tex == L["hair"]:
+        m = ((hue > 0.9) | (hue < 0.05)) & (sat > 0.45)
+        x0, y0, x1, y1 = L["lips"]
+        m[y0:y1, x0:x1] = False
+        dark, light = (np.array(c, np.float32) / 255 for c in L["blonde"])
+        lo, hi = np.percentile(v[m], 5), np.percentile(v[m], 98)
+        t = np.clip((v - lo) / max(hi - lo, 1e-3), 0, 1)[..., None]
+        out = np.where(m[..., None], dark + (light - dark) * t, out)
+    a = np.concatenate([out, a[..., 3:]], -1)
+    return Image.fromarray((np.clip(a, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA")
+
+
+# Cars from outside Crazy Taxi, as OBJ files (in a zip, as downloaded, read without unpacking):
+# Dinitial is an AE86 Trueno (the project's toyota-corolla-ae86-super-drift-3d folder), one
+# texture. Its units are about a centimetre, y up; `scale` brings it to about the taxis' size
+# (sprites are sized to the car anyway: taxi_gfx.scale), `yaw` turns its nose to +z, and it's
+# set on the ground (y = 0 at its lowest point); flip_normals: the file's point inward.
+OBJ_CARS = {"dinitial": dict(
+    zip=os.path.join(ROOT, "toyota-corolla-ae86-super-drift-3d", "source", "Hachiroku (AE86).zip"),
+    obj="Hachiroku (AE86)/AE86Model.obj", tex="Hachiroku (AE86)/ae86_tex.jpg.jpg",
+    scale=0.085, yaw=180, flip_normals=True)}   # (its normals point inward)
+
+
+class ObjMesh:
+    """An OBJ object as render() takes a mesh: triangles of (x, y, z, nx, ny, nz, u, v)."""
+    def __init__(self, tris, tex):
+        self.tris, self.tex = tris, tex
+        self.pvr = [0, 0, 0, 0]
+        self.mat = (0.0,) * 10
+        self.translucent = False
+
+    def triangles(self):
+        return self.tris
+
+
+def read_obj(name):
+    """-> [ObjMesh] for OBJ_CARS[name], placed as described there."""
+    import zipfile
+    C = OBJ_CARS[name]
+    with zipfile.ZipFile(C["zip"]) as z:
+        lines = z.read(C["obj"]).decode("utf-8", "replace").splitlines()
+    vs, vts, vns, objs = [], [], [], {}
+    cur = None
+    for ln in lines:
+        p = ln.split()
+        if not p:
+            continue
+        if p[0] == "v":
+            vs.append([float(x) for x in p[1:4]])
+        elif p[0] == "vt":
+            vts.append([float(x) for x in p[1:3]])
+        elif p[0] == "vn":
+            vns.append([float(x) for x in p[1:4]])
+        elif p[0] == "o":
+            cur = objs.setdefault(p[1], [])
+        elif p[0] == "f":
+            idx = [[int(k) if k else 0 for k in (c.split("/") + ["", ""])[:3]] for c in p[1:]]
+            for k in range(1, len(idx) - 1):          # a fan for polygons
+                cur.append((idx[0], idx[k], idx[k + 1]))
+    V = np.array(vs) * C["scale"]
+    a = math.radians(C["yaw"])
+    R = np.array([[math.cos(a), 0, math.sin(a)], [0, 1, 0], [-math.sin(a), 0, math.cos(a)]])
+    V = V @ R.T
+    V[:, 1] -= V[:, 1].min()
+    N = np.array(vns) @ R.T if vns else None
+    if N is not None and C.get("flip_normals"):
+        N = -N
+    out = []
+    for faces in objs.values():
+        tris = []
+        for f in faces:
+            pts = [V[i - 1] for i, _, _ in f]
+            fn = np.cross(pts[1] - pts[0], pts[2] - pts[0])
+            tri = []
+            for (vi, ti, ni), pt in zip(f, pts):
+                n = N[ni - 1] if ni else fn
+                u, v = vts[ti - 1] if ti else (0.0, 0.0)
+                tri.append(tuple(pt) + tuple(n) + (u, 1.0 - v))
+            if fn.any():
+                vn = sum(np.array(t[3:6]) for t in tri)
+                if fn @ vn < 0:
+                    tri = [tri[0], tri[2], tri[1]]
+                tris.append(tuple(tri))
+        out.append(ObjMesh(tris, "obj:" + name))
+    return out
+
+
+# The bike taxi: a tricycle pedicab (the rider in front, a wooden passenger box behind), with
+# its own record in the exe (0xFE6FAC: wheels 17, 17, 18, 18, the frame 16, two shadows) that
+# doesn't say where the parts go; measured from the frame: the front wheel (17, radius 3.6)
+# under the fork, the rear pair (18, one model, x +-9.5) under the box's axle housing, the
+# cranks (19, arms 2.41 along its y, the +x arm up) on the chainring, turned level.
+BIKE = dict(frame=16, front=(17, (0, 3.6, 13.5)), rear=(18, (0, 3.6, -15.1)),
+            crank=(19, (0, 3.5, 3.27), math.pi / 2), crank_r=2.41, pedal_x=1.5)
+# Axel riding it: hips on the saddle (top y 9.34 around z 1.2), hands on the grips (x +-3.7,
+# y 11.8, z 8.8), feet on the pedals. Leg parts: hips 1153 (shorts), thighs 1149/1152, shins
+# 1148/1151, shoes 1147/1150 (the exe's part list after his chest), each along +x from its
+# joint like the arms; the legs reach the pedals as the arms reach the wheel.
+RIDER = dict(_POSE, torso=(1145, 1146), pelvis=(1153,), head=(1127, 1128, 1129, 1130),
+             arms=((1136, 1135, 1132), (1143, 1142, 1139)),
+             legs=((1149, 1148, 1147), (1152, 1151, 1150)),
+             torso_len=4.6, upper_len=2.0, fore_len=2.5, hand_len=1.1, hip=(0, 10.0, 0.6),
+             lean=(0, 1, 0.55), grip_x=3.3, grip_yz=(11.8, 8.8), hip_w=1.0, thigh_len=4.0,
+             shin_len=4.4, shoulder_w=1.7)
 
 # Textures stored differently from what their meshes say: id -> (w, h, texture control byte).
 # 74 isn't used by any model; 119 and 156 are stored without mipmaps.
@@ -307,8 +446,29 @@ class Set:
         self.tex_data = open(os.path.join(base, f"texDC{n}.bin"), "rb").read()
         self.tex_tab = texture_table(self.models, len(self.tex_data), FIXES.get(n))
         self._tex = {}
+        self.look = None            # a LOOKS name: its textures recoloured
 
     def texture(self, i):
+        if isinstance(i, str) and i.startswith("obj:"):         # an OBJ car's (OBJ_CARS)
+            if i not in self._tex:
+                import io
+                import zipfile
+                C = OBJ_CARS[i[4:]]
+                with zipfile.ZipFile(C["zip"]) as z:
+                    self._tex[i] = Image.open(io.BytesIO(z.read(C["tex"]))).convert("RGBA")
+            return self._tex[i]
+        key = (self.look, i) if self.look in LOOKS else i
+        if key not in self._tex:
+            if key != i:
+                L = LOOKS[self.look]
+                img = self.texture_plain(i)
+                self._tex[key] = (_recolour(img, self.look, i) if i in L["paint"] or i == L["hair"]
+                                  else img)
+            else:
+                self._tex[i] = decode(self.tex_data, *self.tex_tab[i])
+        return self._tex[key]
+
+    def texture_plain(self, i):
         if i not in self._tex:
             self._tex[i] = decode(self.tex_data, *self.tex_tab[i])
         return self._tex[i]
@@ -316,8 +476,8 @@ class Set:
     def car(self, name, braking=False):
         """-> list of (mesh, offset or transform) for the body, tail lights, driver (where
         DRIVERS has one) and wheels."""
-        body, wheels = CARS[name]
-        out = [(me, (0, 0, 0)) for me in self.models[body] + self.models[LIGHTS[name][braking]]]
+        body, wheels = CARS[_base(name)]
+        out = [(me, (0, 0, 0)) for me in self.models[body] + self.models[LIGHTS[_base(name)][braking]]]
         out += self.driver(name)
         for w, pos in wheels:
             out += [(me, pos) for me in self.models[w]]
@@ -330,6 +490,24 @@ class Set:
         out = [(me, (0, 0, 0)) for m in (T["body"],) + T["lights"] for me in self.models[m]]
         for y, z in T["axles"]:
             out += [(me, (0, y, z)) for me in self.models[T["wheel"]]]
+        return out
+
+    def bike(self, rider="seat"):
+        """-> list of (mesh, offset or transform[, flat colour]) for the bike taxi; rider:
+        "seat" (Axel on it), "none", or "flat" (him in DRIVER_MARKER, unlit)."""
+        B = BIKE
+        out = [(me, (0, 0, 0)) for me in self.models[B["frame"]]]
+        for m, pos in (B["front"], B["rear"]):
+            out += [(me, pos) for me in self.models[m]]
+        m, pos, angle = B["crank"]
+        R = _rot_x(angle)
+        R[:3, 3] = pos
+        out += [(me, R) for me in self.models[m]]
+        if rider != "none":
+            pedals = ((R @ np.array([B["pedal_x"], B["crank_r"], 0, 1]))[:3],
+                      (R @ np.array([-B["pedal_x"], -B["crank_r"], 0, 1]))[:3])
+            for model, X in _rider_pose(RIDER, pedals):
+                out += [(me, X, DRIVER_MARKER) if rider == "flat" else (me, X) for me in self.models[model]]
         return out
 
     def driver(self, name, centred=False, sprite=False):
@@ -355,7 +533,7 @@ class Set:
     def lenses(self, name, braking=False):
         """The tail lights' red lenses (meshes of the light model with a mostly red texture)."""
         out = []
-        for me in self.models[LIGHTS[name][braking]]:
+        for me in self.models[LIGHTS[_base(name)][braking]]:
             if me.tex != 0xFFFFFFFF:
                 r, g, b = np.asarray(self.texture(me.tex)).reshape(-1, 4)[:, :3].mean(0)
                 if r > 1.5 * g and r > 1.5 * b:
@@ -375,6 +553,56 @@ def _frame(origin, x, up, y=None):
     m = np.eye(4)
     m[:3, 0], m[:3, 1], m[:3, 2], m[:3, 3] = x, np.cross(z, x), z, origin
     return m
+
+
+def _rot_x(a):
+    m = np.eye(4)
+    ca, sa = math.cos(a), math.sin(a)
+    m[1, 1], m[1, 2], m[2, 1], m[2, 2] = ca, -sa, sa, ca
+    return m
+
+
+def _two_bone(root, target, a, b, pole):
+    """The middle joint of a two-bone reach from root towards target, bent towards pole."""
+    d = target - root
+    L = min(np.linalg.norm(d), a + b - 1e-3)
+    f = _unit(d)
+    pole = _unit(pole - (pole @ f) * f)
+    ca = (a * a + L * L - b * b) / (2 * a * L)
+    return root + a * (ca * f + math.sqrt(max(0.0, 1 - ca * ca)) * pole)
+
+
+def _rider_pose(P, pedals):
+    """-> [(model, transform)] for Axel on the bike (see RIDER): leaning to the grips, his
+    head up to look ahead, knees forward over the pedals."""
+    up = _unit(P["lean"])
+    hip = np.asarray(P["hip"], float)
+    top = hip + P["torso_len"] * up
+    fwd = np.array([0, 0, 1.0])
+    parts = [(m, _frame(hip, up, P["chest"])) for m in P["torso"]]
+    parts += [(m, _frame(hip - 0.3 * up, up, P["chest"])) for m in P["pelvis"]]
+    hup = _unit(np.array([0, 1.0, 0.25]))
+    face = _unit(fwd - (fwd @ hup) * hup)
+    H = np.eye(4)
+    H[:3, 0], H[:3, 1], H[:3, 2], H[:3, 3] = face, hup, np.cross(face, hup), top + P["neck"] * up
+    parts += [(m, H) for m in P["head"]]
+    side = _unit(np.cross(up, P["chest"]))
+    a, b = P["upper_len"], P["fore_len"] + P["hand_len"]
+    for sgn, (sleeve, fore, hand) in zip((1, -1), P["arms"]):
+        sh = top - P["shoulder_drop"] * up + sgn * P["shoulder_w"] * side
+        grip = np.array([sgn * P["grip_x"] * np.sign(side[0] or 1), *P["grip_yz"]])
+        elbow = _two_bone(sh, grip, a, b, sgn * 0.8 * side + np.array([0.0, -1.0, 0.0]))
+        wrist = elbow + P["fore_len"] * _unit(grip - elbow)
+        for bone, X in ((sleeve, _frame(sh, elbow - sh, up)), (fore, _frame(elbow, grip - elbow, up)),
+                        (hand, _frame(wrist, grip - elbow, up))):
+            parts += [(m, X) for m in (bone if isinstance(bone, tuple) else (bone,))]
+    for sgn, (thigh, shin, shoe), pedal in zip((1, -1), P["legs"], pedals):
+        hj = hip + sgn * P["hip_w"] * side - 0.4 * up
+        knee = _two_bone(hj, pedal, P["thigh_len"], P["shin_len"], np.array([sgn * 0.25, 0.3, 1.0]))
+        ankle = knee + P["shin_len"] * _unit(pedal - knee)
+        parts += [(thigh, _frame(hj, knee - hj, fwd)), (shin, _frame(knee, ankle - knee, fwd)),
+                  (shoe, _frame(ankle, np.array([0, -1.0, 0.0]), fwd))]
+    return parts
 
 
 def _driver_pose(P):
@@ -574,6 +802,23 @@ MARKER = (1.0, 0.0, 1.0)
 
 
 def turntable_frame(s, name, f):
+    s.look = name if name in LOOKS else None
+    if name == "bike":         # the rider is part of the bike's pictures (on the centre line)
+        angle, seat = TT_EXTRA.get(f, ((f - TT_REAR) * 360 / TT_FRAMES, "seat"))
+        im = render(s, s.bike("flat" if seat == "flat" else "seat"), yaw=180 + angle, size=TT_W,
+                    scale=TT_SCALE, view_light=True, **TT_CAMERA)
+        top = (TT_W - TT_H) // 2
+        return im.crop((0, top, TT_W, top + TT_H))
+    if name in OBJ_CARS:       # no driver: every frame is the car alone
+        angle = TT_EXTRA[f][0] if f in TT_EXTRA else (f - TT_REAR) * 360 / TT_FRAMES
+        if not hasattr(s, "_obj"):
+            s._obj = {}
+        if name not in s._obj:
+            s._obj[name] = [(me, (0, 0, 0)) for me in read_obj(name)]
+        im = render(s, s._obj[name], yaw=180 + angle, size=TT_W, scale=TT_SCALE,
+                    view_light=True, **TT_CAMERA)
+        top = (TT_W - TT_H) // 2
+        return im.crop((0, top, TT_W, top + TT_H))
     if name in TRAFFIC:
         angle = TT_EXTRA[f][0] if f in TT_EXTRA else (f - TT_REAR) * 360 / TT_FRAMES
         im = render(s, s.traffic(name), yaw=180 + angle, size=TT_W, scale=TT_SCALE,
@@ -584,7 +829,8 @@ def turntable_frame(s, name, f):
     parts = [(me, off) for me, off in s.car(name)]
     parts = [p for p in parts if not any(p[0] is me for me, _ in s.driver(name))]
     angle, seat = TT_EXTRA.get(f, ((f - TT_REAR) * 360 / TT_FRAMES, "seat"))
-    parts = [(me, off, MARKER) if id(me) in lenses else (me, off) for me, off in parts]
+    marker = LOOKS[name].get("marker", MARKER) if name in LOOKS else MARKER
+    parts = [(me, off, marker) if id(me) in lenses else (me, off) for me, off in parts]
     if seat != "none":
         driver = s.driver(name, centred=seat == "centred", sprite=True)
         parts += [(me, X, DRIVER_MARKER) if seat == "flat" else (me, X) for me, X in driver]

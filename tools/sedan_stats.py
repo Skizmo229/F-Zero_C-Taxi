@@ -32,11 +32,15 @@ import numpy as np
 from sound_test import assemble, lorom, _hook
 import sedan
 
-CODE_BANK, CODE_ADDR = 0x13, 0xE100
+CODE_BANK, CODE_ADDR = 0x23, 0xA000       # (in the bike's data bank: with its values it outgrew $13:E100)
+COPY_BANK = 0x13                             # the curve copies' bank
 ACC_COPY, SPD_COPY = 0xE600, 0xE700          # bank $13: the curve copies
 ACC_SRC, SPD_SRC = (0x02, 0xCA37), (0x02, 0xC9AB)
 ACC_ROWS, SPD_ROWS = [19, 38, 57, 76], [0, 19, 38, 57]   # $FA79 / $FA7D by car
 ACC_SEDAN, SPD_SEDAN = 95, 76                # the averaged rows' offsets in the copies
+ACC_BIKE, SPD_BIKE = 114, 95                  # the bike taxi's (the worst) after them
+ACC_BIEBAR, SPD_BIEBAR = 133, 114             # Bie-Bar's (the best acceleration; Gus's) after those
+ACC_DINI, SPD_DINI = 152, 133                 # Dinitial's (Axel's) after those
 STEPS = 19
 
 BYTE_TABLES = [0xFAB1, 0xFAB5, 0xFAB9, 0xFABD, 0xFAC1, 0xFAA9, 0xFAAD, 0xFA89, 0xFA8D,
@@ -76,35 +80,102 @@ def averages(rom):
     return out, curves
 
 
-def program(avg):
+# The bike taxi takes the worst of every vehicle's value (the four taxis' and the sedan's
+# average, which is never the worst): for each table, which way is worse.
+WORSE = {0xFAB1: max, 0xFAB5: max, 0xFAB9: max, 0xFABD: max, 0xFAC1: max,   # power lost per hit
+         0xFAA9: min, 0xFAAD: min,          # steering
+         0xFA89: min, 0xFA8D: min,          # the turn rate: added to the heading each frame ($95A9)
+         0xFA85: max,                       # the slide
+         0xFAED: max,                       # $0D20: while it's set the car doesn't steer ($959C)
+         0xFA91: min, 0xFAD5: max,          # top speed; top speed lost on low power
+         0xFAC5: min,                       # power regained in the pit
+         0xFAE5: min, 0xFADD: max}          # the push given in a bump; the push taken
+
+
+def worst(rom):
+    """-> {table: (four values, the worst)} and the worst curves (step by step)."""
+    avg, curves = averages(rom)
+    out = {t: (v, WORSE[t](v + [m])) for t, (v, m) in avg.items()}
+    return out, {name: (r, [min(c) for c in zip(*r)]) for name, (r, _) in curves.items()}
+
+
+# Bie-Bar handles as Gus's car does (car 3), with the four taxis' best acceleration (the
+# highest curve at each step: B.D. Joe's) and a top speed of BIEBAR_KMH (the top speed table
+# runs about 3.2 a km/h: Axel's 457 is 2240, Gena's 462 2256).
+GUS = 3
+BIEBAR_KMH, BIEBAR_TOP = 460, 2248
+
+
+def pinks(rom):
+    """-> {table: (four values, Bie-Bar's)} and its curves."""
+    avg, curves = averages(rom)
+    out = {t: (v, BIEBAR_TOP if t == 0xFA91 else v[GUS]) for t, (v, _) in avg.items()}
+    return out, {"acc": (curves["acc"][0], [max(c) for c in zip(*curves["acc"][0])]),
+                 "spd": (curves["spd"][0], curves["spd"][0][GUS])}
+
+
+# Dinitial, the drift car: Axel's car's values but the best steering and turn rate of every
+# vehicle, the most slide, the shortest steering lockout, the lightest in a bump (the least
+# push given, the most taken) and a top speed of DINI_KMH; Axel's curves.
+DINI_KMH, DINI_TOP = 445, 2200
+DINI_BEST = {0xFAA9: max, 0xFAAD: max, 0xFA89: max, 0xFA8D: max, 0xFA85: max, 0xFAED: min,
+             0xFAE5: min, 0xFADD: max}
+
+
+def dinis(rom):
+    """-> {table: (four values, Dinitial's)} and its curves."""
+    avg, curves = averages(rom)
+    out = {t: (v, DINI_TOP if t == 0xFA91 else DINI_BEST[t](v) if t in DINI_BEST else v[0])
+           for t, (v, _) in avg.items()}
+    return out, {"acc": (curves["acc"][0], curves["acc"][0][0]),
+                 "spd": (curves["spd"][0], curves["spd"][0][0])}
+
+
+def program(avg, worst, pink, dini):
     a = []
     A = lambda t: avg[t][1]
+    B = lambda t: worst[t][1]
+    P = lambda t: pink[t][1]
+    D = lambda t: dini[t][1]
 
-    def pick(name, orig, mine):
-        """A routine that runs `orig` (the game's own) or, for the sedan, `mine`. A, the flags
-        and the register widths come through the test unchanged. In the Master ending's
-        flyover (sedan.FLY set, $58 = 1) the sedan drives with the game's own values: the
-        flyover replays a recorded run that only works with them (like the attract demo)."""
-        return [f"{name}:", ("PHA",), ("PHP",), ("SEP", "imm", 0x20),
-                ("LDA", "long", sedan.SEDAN), ("CMP", "imm", sedan.SEDAN_VALUE),
-                ("BNE", f"{name}_o"),
-                ("LDA", "long", sedan.FLY), ("CMP", "imm", sedan.FLY_VALUE), ("BNE", f"{name}_s"),
-                ("LDA", "long", 0x000058), ("CMP", "imm", 0x01), ("BNE", f"{name}_s"),
-                f"{name}_o:", ("PLP",), ("PLA",)] + orig + [("RTL",),
-                f"{name}_s:", ("PLP",), ("PLA",)] + mine + [("RTL",)]
+    def pick(name, orig, mine, bikes, pinks_, dinis_):
+        """A routine that runs `orig` (the game's own), for the sedan `mine`, for the bike taxi
+        `bikes`, for Bie-Bar `pinks_`. A, the flags and the register widths come through the
+        test unchanged. In the Master ending's flyover (sedan.FLY set, $58 = 1) they drive with
+        the game's own values: the flyover replays a recorded run that only works with them
+        (like the attract demo)."""
+        def fly(to):
+            return [("LDA", "long", sedan.FLY), ("CMP", "imm", sedan.FLY_VALUE), ("BNE", f"{name}_j{to}"),
+                    ("LDA", "long", 0x000058), ("CMP", "imm", 0x01), ("BEQ", f"{name}_o"),
+                    f"{name}_j{to}:", ("JMP", "abs", f"{name}_{to}")]
+        return ([f"{name}:", ("PHA",), ("PHP",), ("SEP", "imm", 0x20),
+                 ("LDA", "long", sedan.SEDAN), ("CMP", "imm", sedan.SEDAN_VALUE), ("BEQ", f"{name}_isd"),
+                 ("LDA", "long", sedan.BIKE), ("CMP", "imm", sedan.BIKE_VALUE), ("BEQ", f"{name}_isb"),
+                 ("LDA", "long", sedan.BIEBAR), ("CMP", "imm", sedan.BIEBAR_VALUE), ("BEQ", f"{name}_isp"),
+                 ("LDA", "long", sedan.DINITIAL), ("CMP", "imm", sedan.DINITIAL_VALUE), ("BEQ", f"{name}_isn"),
+                 ("BRA", f"{name}_o"),
+                 f"{name}_isd:"] + fly("s") + [f"{name}_isb:"] + fly("b") + [f"{name}_isp:"] + fly("p") + [f"{name}_isn:"] + fly("n") +
+                [f"{name}_o:", ("PLP",), ("PLA",)] + orig + [("RTL",),
+                 f"{name}_s:", ("PLP",), ("PLA",)] + mine + [("RTL",),
+                 f"{name}_b:", ("PLP",), ("PLA",)] + bikes + [("RTL",),
+                 f"{name}_p:", ("PLP",), ("PLA",)] + pinks_ + [("RTL",),
+                 f"{name}_n:", ("PLP",), ("PLA",)] + dinis_ + [("RTL",)])
 
     LDY52 = ("db", bytes.fromhex("a452"))
     for site, t in SIMPLE.items():
-        a += pick(f"s{site:04X}", [LDY52, ("LDA", "absy", t)], [LDY52, ("LDA", "imm", A(t))])
+        a += pick(f"s{site:04X}", [LDY52, ("LDA", "absy", t)], [LDY52, ("LDA", "imm", A(t))],
+                  [LDY52, ("LDA", "imm", B(t))], [LDY52, ("LDA", "imm", P(t))],
+                  [LDY52, ("LDA", "imm", D(t))])
     # steering: LDY $52; LDA $FAA9,y; STA $19; LDA $FAAD,y; STA $1B
+    steer = lambda V: [LDY52, ("LDA", "imm", V(0xFAA9)), ("STA", "dp", 0x19),
+                       ("LDA", "imm", V(0xFAAD)), ("STA", "dp", 0x1B)]
     a += pick("steer", [LDY52, ("LDA", "absy", 0xFAA9), ("STA", "dp", 0x19),
-                        ("LDA", "absy", 0xFAAD), ("STA", "dp", 0x1B)],
-              [LDY52, ("LDA", "imm", A(0xFAA9)), ("STA", "dp", 0x19),
-               ("LDA", "imm", A(0xFAAD)), ("STA", "dp", 0x1B)])
+                        ("LDA", "absy", 0xFAAD), ("STA", "dp", 0x1B)], steer(A), steer(B), steer(P), steer(D))
     # cornering (A = $1D): LDY $52; CMP $FA81,y; BCS fast; LDA $FA89,y; BRA; fast: LDA $FA8D,y
-    a += pick("corner", [("db", bytes.fromhex("a452d981fab005b989fa8003b98dfa"))],
-              [("db", bytes.fromhex("a452d981fab003")), ("LDA", "imm", A(0xFA89)), ("RTL",),
-               ("LDA", "imm", A(0xFA8D))])
+    corner = lambda V, n: [("db", bytes.fromhex("a452d981fab003")), ("LDA", "imm", V(0xFA89)), ("RTL",),
+                           ("LDA", "imm", V(0xFA8D))]
+    a += pick("corner", [("db", bytes.fromhex("a452d981fab005b989fa8003b98dfa"))], corner(A, 0), corner(B, 1),
+              corner(P, 2), corner(D, 3))
     # top speed (A 16-bit, X 8-bit; X is 0, the player): the game's $9209-$9231, less its BRA
 
     def top(fast, slow, n):
@@ -114,22 +185,35 @@ def program(avg):
                 ("RTL",)]
     # (BCC low is spelled "BCS +2; BRA low" so the fast path's length doesn't matter)
     orig = top([("LDA", "absy", 0xFA91)], [("db", bytes.fromhex("bed5fa"))], 0)
-    a += pick("topspeed", orig, top([("LDA", "imm16", A(0xFA91))],
-                                    [("LDX", "imm", A(0xFAD5))], 1))
+    a += pick("topspeed", orig, top([("LDA", "imm16", A(0xFA91))], [("LDX", "imm", A(0xFAD5))], 1),
+              top([("LDA", "imm16", B(0xFA91))], [("LDX", "imm", B(0xFAD5))], 2),
+              top([("LDA", "imm16", P(0xFA91))], [("LDX", "imm", P(0xFAD5))], 3),
+              top([("LDA", "imm16", D(0xFA91))], [("LDX", "imm", D(0xFAD5))], 4))
     # pit recharge (A 16-bit, carry clear): LDY $D1; ADC $FAC5,y
     a += pick("pit", [("db", bytes.fromhex("a4d179c5fa"))],
-              [("db", bytes.fromhex("a4d1")), ("ADC", "imm16", A(0xFAC5))])
+              [("db", bytes.fromhex("a4d1")), ("ADC", "imm16", A(0xFAC5))],
+              [("db", bytes.fromhex("a4d1")), ("ADC", "imm16", B(0xFAC5))],
+              [("db", bytes.fromhex("a4d1")), ("ADC", "imm16", P(0xFAC5))],
+              [("db", bytes.fromhex("a4d1")), ("ADC", "imm16", D(0xFAC5))])
     # the push in a bump (A 8-bit): given to the other car (Y) and taken by the player
-    a += pick("bumpgive", [("db", bytes.fromhex("a6d1bde6fa99210cbde5fa99200c"))],
-              [("db", bytes.fromhex("a6d1")), ("LDA", "imm", A(0xFAE5) >> 8),
-               ("STA", "absy", 0x0C21), ("LDA", "imm", A(0xFAE5) & 0xFF), ("STA", "absy", 0x0C20)])
-    a += pick("bumptake", [("db", bytes.fromhex("bddefa8d210cbdddfa8d200c"))],
-              [("LDA", "imm", A(0xFADD) >> 8), ("STA", "abs", 0x0C21),
-               ("LDA", "imm", A(0xFADD) & 0xFF), ("STA", "abs", 0x0C20)])
+    give = lambda V: [("db", bytes.fromhex("a6d1")), ("LDA", "imm", V(0xFAE5) >> 8),
+                      ("STA", "absy", 0x0C21), ("LDA", "imm", V(0xFAE5) & 0xFF), ("STA", "absy", 0x0C20)]
+    a += pick("bumpgive", [("db", bytes.fromhex("a6d1bde6fa99210cbde5fa99200c"))], give(A), give(B),
+              give(P), give(D))
+    take = lambda V: [("LDA", "imm", V(0xFADD) >> 8), ("STA", "abs", 0x0C21),
+                      ("LDA", "imm", V(0xFADD) & 0xFF), ("STA", "abs", 0x0C20)]
+    a += pick("bumptake", [("db", bytes.fromhex("bddefa8d210cbdddfa8d200c"))], take(A), take(B),
+              take(P), take(D))
     # the race start's curve offsets (X = the car)
     a += pick("curves", [("db", bytes.fromhex("bd79fa8d710dbd7dfa85ef"))],
               [("LDA", "imm", ACC_SEDAN), ("STA", "abs", 0x0D71),
-               ("LDA", "imm", SPD_SEDAN), ("STA", "dp", 0xEF)])
+               ("LDA", "imm", SPD_SEDAN), ("STA", "dp", 0xEF)],
+              [("LDA", "imm", ACC_BIKE), ("STA", "abs", 0x0D71),
+               ("LDA", "imm", SPD_BIKE), ("STA", "dp", 0xEF)],
+              [("LDA", "imm", ACC_BIEBAR), ("STA", "abs", 0x0D71),
+               ("LDA", "imm", SPD_BIEBAR), ("STA", "dp", 0xEF)],
+              [("LDA", "imm", ACC_DINI), ("STA", "abs", 0x0D71),
+               ("LDA", "imm", SPD_DINI), ("STA", "dp", 0xEF)])
     return assemble(a, CODE_ADDR, CODE_BANK)
 
 
@@ -251,11 +335,42 @@ def panel_text():
     return tuple(str(_half_up(sum(int(NUMBERS[car][k]) for car in NUMBERS) / 4)) for k in range(3))
 
 
-def write_panel(rom):
-    """The sedan's panel: its map (sedan.PANELS' fifth screen) and the tiles for its slots."""
-    p = lorom(sedan.PANELS >> 16, sedan.PANELS & 0xFFFF) + 4 * 0x800
+def dinitial_text():
+    """Dinitial's: low power, its top speed, the lightest."""
+    return "2800", str(DINI_KMH), " 950"     # (the weight's four digits: one blank)
+
+
+def biebar_text():
+    """Bie-Bar's: Gus's power and weight, its own top speed."""
+    return NUMBERS["gus"][0], str(BIEBAR_KMH), NUMBERS["gus"][2]
+
+
+def bike_text():
+    """The bike's: the least power, the lowest top speed and the least weight (it takes the
+    biggest push in a bump, as the lightest car does)."""
+    return tuple(str(min(int(NUMBERS[car][k]) for car in NUMBERS)) for k in range(3))
+
+
+def write_panel(rom, kind="sedan"):
+    """A second-page car's panels (every second-page screen with it chosen, sedan.screens_of):
+    the map and the tiles for its slots."""
+    import bike
+    import biebar
+    ps = sedan.screens_of(kind)
+    if kind == "sedan":
+        text, combine, dest = panel_text(), "mean", sedan.STAT_TILES
+    elif kind == "bike":
+        text, combine, dest = bike_text(), "worst", bike.STAT_TILES
+    elif kind == "dinitial":
+        import dinitial
+        text, combine, dest = dinitial_text(), "axel", dinitial.STAT_TILES
+    else:
+        text, combine, dest = biebar_text(), "best", biebar.STAT_TILES
+    ps = [lorom(a >> 16, a & 0xFFFF) for a in ps]
+    p = ps[0]
     words = [rom[p + 2 * i] | rom[p + 2 * i + 1] << 8 for i in range(1024)]
-    new, _ = sedan_panel(rom, words, *panel_text())
+    before = list(words)
+    new, _ = sedan_panel(rom, words, *text, combine=combine)
     slots = [first + k for first, n in sedan.STAT_RUNS for k in range(n)]
     assert len(new) <= len(slots), f"{len(new)} new tiles, {len(slots)} slots"
     gus = {w & 0x3FF for w in _words(rom, SCREEN_OF["gus"])}
@@ -265,9 +380,17 @@ def write_panel(rom):
     for (r, c, t, attr), n in zip(new, slots):
         words[r * 32 + c] = attr | n
         mine[n] = enc4(t)
-    rom[p:p + 0x800] = b"".join(w.to_bytes(2, "little") for w in words)
-    for addr, tiles in ((sedan.STAT_TILES, lambda n: mine.get(n, bytes(32))),
-                        (sedan.STAT_GUS, lambda n: enc4(tile3(rom, n)))):
+    # the same changes in each screen (they differ only in the list, left of the stats)
+    changed = {i: w for i, w in enumerate(words) if w != before[i]}
+    for p in ps:
+        ws = [rom[p + 2 * i] | rom[p + 2 * i + 1] << 8 for i in range(1024)]
+        for i, w in changed.items():
+            ws[i] = w
+        rom[p:p + 0x800] = b"".join(w.to_bytes(2, "little") for w in ws)
+    jobs = [(dest, lambda n: mine.get(n, bytes(32)))]
+    if kind == "sedan":
+        jobs.append((sedan.STAT_GUS, lambda n: enc4(tile3(rom, n))))
+    for addr, tiles in jobs:
         d = lorom(addr >> 16, addr & 0xFFFF)
         data = b"".join(tiles(n) for n in slots)
         assert set(rom[d:d + len(data)]) == {0xFF}
@@ -275,7 +398,7 @@ def write_panel(rom):
     return len(new), len(slots)
 
 
-def sedan_panel(rom, words, power, speed, weight):
+def sedan_panel(rom, words, power, speed, weight, combine="mean"):
     """words: the sedan's panel (1024 words, changed in place) -> {tile number: 4bpp bytes}
     for the new tiles, numbered from 0 in the order they're needed."""
     g = glyphs(rom)
@@ -284,8 +407,8 @@ def sedan_panel(rom, words, power, speed, weight):
         r, c, n, x0 = spec
         im = _number(rom, words, spec).copy()
         bg = im[0, 0]
-        for k, ch in enumerate(text):
-            im[:, x0 + 5 * k:x0 + 5 * k + 4] = g[ch]
+        for k, ch in enumerate(text):       # (a space: the background, for a shorter number)
+            im[:, x0 + 5 * k:x0 + 5 * k + 4] = bg if ch == " " else g[ch]
         for k in range(n):
             t = im[:, 8 * k:8 * k + 8]
             w = words[r * 32 + c + k]
@@ -294,7 +417,14 @@ def sedan_panel(rom, words, power, speed, weight):
     # the graph: each car's curve, averaged
     hs = [curve_heights(rom, s) for s in range(4)]
     xs = sorted(set.intersection(*(set(h) for h in hs)))
-    mean = [sum(h[x] for h in hs) / 4 for x in xs]
+    if combine == "mean":
+        mean = [sum(h[x] for h in hs) / 4 for x in xs]
+    elif combine == "axel":     # Axel's car's own curve
+        mean = [hs[0][x] for x in xs]
+    elif combine == "best":     # the best: the highest curve (the least y) at each x
+        mean = [min(h[x] for h in hs) for x in xs]
+    else:                       # the worst: the lowest curve (the greatest y) at each x
+        mean = [max(h[x] for h in hs) for x in xs]
     avg = {}                    # smoothed (averaging four staircases leaves uneven steps)
     for i, x in enumerate(xs):
         k = min(SMOOTH, i // 3)     # less where it's steep, near the start
@@ -333,10 +463,13 @@ PLAYER_ACC = (0x00, 0xFA2F, bytes.fromhex("7d79fa"))      # ADC $FA79,x (X = $52
 
 def apply(rom, log=print):
     avg, curves = averages(rom)
-    code, labels = program(avg)
+    bad, bad_curves = worst(rom)
+    pink, pink_curves = pinks(rom)
+    dini, dini_curves = dinis(rom)
+    code, labels = program(avg, bad, pink, dini)
     base = lorom(CODE_BANK, CODE_ADDR)
-    assert base + len(code) <= lorom(CODE_BANK, ACC_COPY)
-    for at, n in ((base, len(code)), (lorom(CODE_BANK, ACC_COPY), 0x200)):
+    assert CODE_ADDR + len(code) <= 0x10000
+    for at, n in ((base, len(code)), (lorom(COPY_BANK, ACC_COPY), 0x200)):
         assert all(b == 0xFF for b in rom[at:at + n]), "bank $13 isn't free there"
     rom[base:base + len(code)] = code
     for site, old, label, tail in sites():
@@ -346,16 +479,34 @@ def apply(rom, log=print):
     # the curve copies: the game's rows, then the sedan's
     for (bank, addr), copy, n, (_, row) in ((ACC_SRC, ACC_COPY, ACC_SEDAN, curves["acc"]),
                                             (SPD_SRC, SPD_COPY, SPD_SEDAN, curves["spd"])):
-        i, j = lorom(bank, addr), lorom(CODE_BANK, copy)
+        i, j = lorom(bank, addr), lorom(COPY_BANK, copy)
         rom[j:j + n] = rom[i:i + n]
         rom[j + n:j + n + STEPS] = bytes(row)
+    for copy, n, name in ((ACC_COPY, ACC_BIKE, "acc"), (SPD_COPY, SPD_BIKE, "spd")):
+        j = lorom(COPY_BANK, copy)
+        rom[j + n:j + n + STEPS] = bytes(bad_curves[name][1])
+    for copy, n, name in ((ACC_COPY, ACC_BIEBAR, "acc"), (SPD_COPY, SPD_BIEBAR, "spd")):
+        j = lorom(COPY_BANK, copy)
+        rom[j + n:j + n + STEPS] = bytes(pink_curves[name][1])
+    for copy, n, name in ((ACC_COPY, ACC_DINI, "acc"), (SPD_COPY, SPD_DINI, "spd")):
+        j = lorom(COPY_BANK, copy)
+        rom[j + n:j + n + STEPS] = bytes(dini_curves[name][1])
     for site, (bank, addr), copy in CURVE_READS:
         _hook(rom, (0x00, site, bytes([0xBF]) + (bank << 16 | addr).to_bytes(3, "little")),
-              bytes([0xBF]) + (CODE_BANK << 16 | copy).to_bytes(3, "little"))
+              bytes([0xBF]) + (COPY_BANK << 16 | copy).to_bytes(3, "little"))
     _hook(rom, PLAYER_ACC, bytes.fromhex("6d710d"))           # ADC $0D71
     n, room = write_panel(rom)
+    nb, _ = write_panel(rom, "bike")
+    npk, _ = write_panel(rom, "biebar")
+    ndn, _ = write_panel(rom, "dinitial")
     log(f"sedan_stats: the sedan's panel shows {' / '.join(panel_text())} and the averaged "
         f"curve ({n} of {room} tiles)")
+    log(f"sedan_stats: the bike's panel shows {' / '.join(bike_text())} and the worst curve "
+        f"({nb} of {room} tiles); it handles with the worst of every value")
+    log(f"sedan_stats: Bie-Bar's panel shows {' / '.join(biebar_text())} and the best curve "
+        f"({npk} of {room} tiles); it handles as Gus's car with the best acceleration")
+    log(f"sedan_stats: Dinitial's panel shows {' / '.join(t.strip() for t in dinitial_text())} and Axel's curve "
+        f"({ndn} of {room} tiles); the drift car")
     log(f"sedan_stats: the sedan's handling is the four taxis' average; {len(code)} bytes at "
         f"${CODE_BANK:02X}:{CODE_ADDR:04X}")
 

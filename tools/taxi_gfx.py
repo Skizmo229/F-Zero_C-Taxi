@@ -34,6 +34,7 @@ import numpy as np
 from PIL import Image, ImageSequence
 
 import ct_models
+import sound_test as st
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
@@ -300,7 +301,7 @@ def fit_palette(k=14, seed=1):
         if mask is not None:
             keep &= mask.reshape(-1)
         rgb = a[keep, :3]
-        tail = np.minimum(rgb[:, 0], rgb[:, 2]) - rgb[:, 1] > 40
+        tail = tail_mask(rgb[:, 0], rgb[:, 1], rgb[:, 2])
         samples.append(rgb[~tail])
         weights.append(np.full((~tail).sum(), w))
 
@@ -344,6 +345,14 @@ def fit_palette(k=14, seed=1):
     return out
 
 
+def tail_mask(r, g, b):
+    """The turntable's tail-light lenses: their marker colour (magenta; an extra car may have
+    its own, EXTRA_CARS' "tail" test)."""
+    if CAR in EXTRA_CARS and "tail" in EXTRA_CARS[CAR]:
+        return EXTRA_CARS[CAR]["tail"](r, g, b)
+    return np.minimum(r, b) - g > 40
+
+
 def quantize(img, tail_from=0.55):
     """RGBA (alpha 0..1) -> palette indices, 0 where mostly transparent. The tail lights become
     entry 7: in the turntable, its lenses' marker colour (magenta); in the GIF, strong reds in
@@ -357,7 +366,7 @@ def quantize(img, tail_from=0.55):
     idx = d.argmin(-1) + 1
     r, g, b = img[..., 0], img[..., 1], img[..., 2]
     if SOURCE == "turntable":
-        tail = np.minimum(r, b) - g > 40
+        tail = tail_mask(r, g, b)
     else:
         red = (r > 140) & (r > g * 1.8) & (r > b * 1.8)
         tail = red & (np.arange(h)[:, None] >= tail_from * h)
@@ -1246,6 +1255,10 @@ DRIVER_CODE = 0x12E100
 DRIVER_TABLES = 0x138C00                    # per car (0x28 apart): tile, dx, dy (13 each)
 DRIVER_SHOW = 0x138CA0                      # the tiles to show him on, then car * 0x28
 DRIVER_SLOT = 60
+# Bie-Bar (biebar.py) rides on Axel's car ($52 = 0) with Gena at the wheel: her placement is a
+# fifth table, DRIVER_EXTRA on from DRIVER_TABLES (sedan.py has the routine read the car as 4
+# while its flag is set).
+DRIVER_EXTRA = 0xB8
 DRIVER_OAM = 0x200 + 4 * DRIVER_SLOT        # (sound_viz's NMI hides him after each upload)
 DRIVER_LOOKS = {"straight": (REAR, "lean1", 160), "left": (41, "hard", 192),
                 "right": (33, "hard", 206)}  # look: frame, pose it's placed like, tile
@@ -1418,7 +1431,7 @@ def write_driver_table(rom):
 
 def write_driver(rom):
     code = driver_code()
-    shared = bytes(SHOW_TILES) + bytes(0x28 * k for k in range(4))
+    shared = bytes(SHOW_TILES) + bytes(0x28 * k for k in range(4)) + bytes([DRIVER_EXTRA])
     for a, data in ((DRIVER_CODE, code), (DRIVER_SHOW, shared)):
         c = _rom_addr(a)
         assert set(rom[c:c + len(data)]) == {0xFF}, "space not free"

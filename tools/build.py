@@ -7,7 +7,7 @@ Reads the original ROM from "F-ZERO (U) [!].zip" in the project folder (never mo
 
 Music: F-Zero uploads its whole sound RAM image once at boot, from one stream of
 [length, ARAM address, data] blocks at $01:8000 (the boot code at $00:F80B loads the bank).
-The ROM has no room to grow that stream in place, so the ROM is expanded to 1 MB and the
+The ROM has no room to grow that stream in place, so the ROM is expanded (to 1 MB then; 2 MB now, for the bike taxi) and the
 stream is copied to $10:8000, and the boot code's bank byte is pointed there. The new songs'
 bytes are written into the stream's own blocks where those cover the same sound RAM, and the
 rest (what goes where the game uploads nothing) are appended as blocks. Everything else in the
@@ -108,8 +108,8 @@ def fix_checksum(rom):
 
 def build(music=True, gfx=True, log=print):
     rom = load_original()
-    rom += b"\xff" * (0x100000 - len(rom))
-    rom[0x7FD7] = 0x0A                          # ROM size: 8 Mbit
+    rom += b"\xff" * (0x200000 - len(rom))
+    rom[0x7FD7] = 0x0B                          # ROM size: 16 Mbit (the bike taxi: banks $20-$23)
 
     if music:
         blocks, jump = read_stream(rom, STREAM)
@@ -151,6 +151,12 @@ def build(music=True, gfx=True, log=print):
         options.apply(rom, log=log)
         import attract_demo                 # the demo's car tiles and silence (chains sfx_volume's NMI)
         attract_demo.apply(rom, log=log)
+        import bike                         # the bike taxi's graphics (sedan.py has its code)
+        bike.write_graphics(rom, log=log)
+        import biebar                       # Bie-Bar's graphics (sedan.py has its code)
+        biebar.write_graphics(rom, log=log)
+        import dinitial                     # Dinitial's graphics (sedan.py has its code)
+        dinitial.write_graphics(rom, log=log)
         import sedan                        # the unlockable sedan (needs taxi_gfx's view tables; chains the NMI)
         sedan.apply(rom, log=log)
         import flyover                      # the Master ending flies the driven car (chains the NMI)
