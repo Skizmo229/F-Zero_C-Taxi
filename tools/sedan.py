@@ -200,7 +200,9 @@ TRAFFIC_STEP = 0x7EFFD1         # the traffic's hue for this race (picked at its
 CHEAT_POS, CHEAT = 0x7EFFE8, 0x7EFFE9        # the title code's progress; "SD" once entered
 CHEAT_VALUE = b"SD"
 MENU5, MENU5_VALUE = st.SEDAN_MENU5, 0x35    # the car select has a second page (cleared on the title)
-P2MASK = 0x7EFFD9               # which second-page cars it has (bits by P2_CARS; set by the setup)
+P2MASK = 0x7EFFC1               # which second-page cars it has (bits by P2_CARS; set by the setup)
+# ($7E:FFC0-$FFC2: the extra cars' flags and this, in WRAM the game and the title never touch:
+# options.py's state runs $FFD2-$FFDC)
 PANEL_WANT, PANEL_HAVE, HUE_DIRTY, TEMP = 0x7EFFEC, 0x7EFFED, 0x7EFFEE, 0x7EFFEF
 FLY, FLY_VALUE = st.MASTER_FLY, st.MASTER_FLY_VALUE   # the Master ending's flyover (flyover.py)
 MASTER = 0x700200               # save RAM: bit per league whose Master ending was reached, and

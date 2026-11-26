@@ -172,6 +172,25 @@ SLIDER_X, SLIDER_Y = 172, ROW_Y + 4
 CURSOR_Y = 0x7EFFD7             # options.py's: the cursor's y per item for the page shown
 PRACTICE_Y, COPYRIGHT_Y = 128, 192      # the main menu's, as the game had them
 X_TOP, X_BOTTOM, SEG_FULL, SEG_EMPTY = 482, 498, 483, 499
+# The label is in the title menu's own font (GRAND PRIX's, palette 1 as the menu has it,
+# TITLE_ATTR; the blink's + 2 makes it palette 2, as the menu's), 8x16 letters: tops, the
+# bottoms 16 tiles on. It has the letters of GRAND PRIX, PRACTICE and SOUND TEST; F, V, L and M
+# are drawn in its style (TITLE_GLYPHS, from its E, U and N) in blank sprite tiles (these
+# pairs, the only blank ones in the title's second name table; the scopes use the first),
+# uploaded with the X and the slider.
+TITLE_ATTR = 0x33
+TITLE_FONT = {"G": 288, "R": 289, "A": 290, "N": 291, "D": 292, "P": 294, "I": 296, "X": 297,
+              "S": 298, "O": 299, "U": 300, "T": 302, "E": 303, "C": 321,
+              "F": 261, "V": 487, "L": 491, "M": 495}
+TITLE_GLYPHS = {
+    "F": "55555555 53333335 53355555 53350000 53350000 53350000 52255555 51111115 52255555 "
+         "53350000 54450000 53350000 53350000 53350000 53350000 55550000",
+    "V": "55500555 53355335 53355335 53355335 53355335 53355335 52255225 51155115 52255225 "
+         "53355335 54455445 53355335 53355335 05333350 00533500 00055000",
+    "L": "55550000 53350000 53350000 53350000 53350000 53350000 52250000 51150000 52250000 "
+         "53350000 54450000 53350000 53350000 53355555 53333335 55555555",
+    "M": "55500555 53355335 53333335 53333335 53355335 53355335 52255225 51155115 52255225 "
+         "53355335 54455445 53355335 53355335 53355335 53355335 55500555"}
 SLIDER_ENTRIES = [33, 34, 35, 36, 124, 125, 126, 127]
 
 HOOK_BOUND = (0x03, 0x814B, bytes.fromhex("a202"))                   # LDX #$02
@@ -240,16 +259,16 @@ def tiles():
 
 
 def label_oam():
-    """SFX VOLUME as 18 OAM entries (two 8x8 sprites a letter), palette 6 (TEXT_ATTR)."""
+    """SFX VOLUME as 18 OAM entries (two 8x8 sprites a letter), in the title menu's font."""
     out = bytearray()
     for i, c in enumerate("SFX VOLUME"):
         if c == " ":
             continue
-        t = X_TOP if c == "X" else st.GLYPHS[c]
-        b = X_BOTTOM if c == "X" else t + 16
+        t = TITLE_FONT[c]
+        b = t + 16
         x = LABEL_X + 8 * i
-        out += bytes([x, ROW_Y, t & 0xFF, TEXT_ATTR | t >> 8])
-        out += bytes([x, ROW_Y + 8, b & 0xFF, TEXT_ATTR | b >> 8])
+        out += bytes([x, ROW_Y, t & 0xFF, TITLE_ATTR & 0xFE | t >> 8])
+        out += bytes([x, ROW_Y + 8, b & 0xFF, TITLE_ATTR & 0xFE | b >> 8])
     assert len(out) == 72
     return bytes(out)
 
@@ -379,12 +398,27 @@ def program():
               ("LDA", "imm", 64), ("STA", "long", 0x004325),
               ("LDA", "imm", 0x00), ("STA", "long", 0x004326),
               ("LDA", "imm", 0x04), ("STA", "long", 0x00420B)]
+    for c, glyph in TITLE_GLYPHS.items():     # the title font's F, V, L, M (32 bytes a tile)
+        for half in (0, 1):
+            word = 0x4000 + 16 * (TITLE_FONT[c] + 16 * half)
+            a += [("LDA", "imm", word & 0xFF), ("STA", "long", 0x002116),
+                  ("LDA", "imm", word >> 8), ("STA", "long", 0x002117),
+                  ("LDA", "imm", f"g{c}{half}_lo"), ("STA", "long", 0x004322),
+                  ("LDA", "imm", f"g{c}{half}_hi"), ("STA", "long", 0x004323),
+                  ("LDA", "imm", 32), ("STA", "long", 0x004325),
+                  ("LDA", "imm", 0x04), ("STA", "long", 0x00420B)]
     a += ["nret:", ("PLP",), ("RTL",)]
     ta, tb = tiles()
     a += ["label:", ("db", label_oam()),
           "tiles_a:", ("db", ta), "tiles_b:", ("db", tb)]
-    extra = {f"{n}_lo": (lambda n: lambda L: L[n] & 0xFF)(n) for n in ("tiles_a", "tiles_b")}
-    extra.update({f"{n}_hi": (lambda n: lambda L: L[n] >> 8)(n) for n in ("tiles_a", "tiles_b")})
+    names = ["tiles_a", "tiles_b"]
+    for c, glyph in TITLE_GLYPHS.items():
+        rows = glyph.split()
+        for half in (0, 1):
+            a += [f"g{c}{half}:", ("db", tile4(rows[8 * half:8 * half + 8]))]
+            names.append(f"g{c}{half}")
+    extra = {f"{n}_lo": (lambda n: lambda L: L[n] & 0xFF)(n) for n in names}
+    extra.update({f"{n}_hi": (lambda n: lambda L: L[n] >> 8)(n) for n in names})
     return assemble(a, CODE_ADDR, CODE_BANK, extra)
 
 

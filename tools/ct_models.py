@@ -175,7 +175,10 @@ def _recolour(img, look, tex):
 OBJ_CARS = {"dinitial": dict(
     zip=os.path.join(ROOT, "toyota-corolla-ae86-super-drift-3d", "source", "Hachiroku (AE86).zip"),
     obj="Hachiroku (AE86)/AE86Model.obj", tex="Hachiroku (AE86)/ae86_tex.jpg.jpg",
-    scale=0.085, yaw=180, flip_normals=True)}   # (its normals point inward)
+    scale=0.085, yaw=180, flip_normals=True,    # (its normals point inward)
+    lenses=(0, 400, 290, 440), marker=(0.0, 0.0, 1.0))}
+# lenses: the box in the texture with the tail lights' red, which becomes `marker` (blue: the
+# car is white, so taxi_gfx can find it as it finds the taxis' magenta) for the game's pulse
 
 
 class ObjMesh:
@@ -455,7 +458,17 @@ class Set:
                 import zipfile
                 C = OBJ_CARS[i[4:]]
                 with zipfile.ZipFile(C["zip"]) as z:
-                    self._tex[i] = Image.open(io.BytesIO(z.read(C["tex"]))).convert("RGBA")
+                    img = Image.open(io.BytesIO(z.read(C["tex"]))).convert("RGBA")
+                if C.get("lenses"):                 # the tail lights' red -> the marker
+                    a = np.asarray(img).copy()
+                    x0, y0, x1, y1 = C["lenses"]
+                    box = a[y0:y1, x0:x1].astype(int)
+                    r, g, b = box[..., 0], box[..., 1], box[..., 2]
+                    red = (r > 140) & (r > 1.8 * g) & (r > 1.8 * b)
+                    box[red, :3] = [int(255 * v) for v in C["marker"]]
+                    a[y0:y1, x0:x1] = box
+                    img = Image.fromarray(a.astype(np.uint8), "RGBA")
+                self._tex[i] = img
             return self._tex[i]
         key = (self.look, i) if self.look in LOOKS else i
         if key not in self._tex:

@@ -4,7 +4,8 @@ the car select's second page between Bie-Bar and the sedan (sedan.py has the cod
 select, the race hooks, its palette). A drift car: the best steering and turn rate of every
 vehicle, the most slide, the lightest, low power and a 445 km/h top speed (sedan_stats.py).
 
-Graphics: through taxi_gfx's pipeline as an extra car, like the bike (taxi_gfx.EXTRA_CARS):
+Graphics: through taxi_gfx's pipeline as an extra car, like the bike (taxi_gfx.EXTRA_CARS);
+its tail lights' lenses are drawn in a blue marker and become entry 7, which the game pulses:
 its race tiles in bank BANK (a copy of $08 redrawn), car-select views in VIEW_BANKS, the
 rest in DATA. Its palette is fitted to its own pictures (taxi_gfx.fit_palette, 14 colours);
 entry 7 stays the game's pulsing red, unused. A closed coupe: no driver.
@@ -37,13 +38,19 @@ def _quantize(img):
     d = ((lab[..., None, :] - g._pal_lab()[None, None]) ** 2).sum(-1)
     d[..., g.TAIL - 1] = np.inf
     idx = d.argmin(-1) + 1
+    idx = np.where(_tail(img[..., 0], img[..., 1], img[..., 2]), g.TAIL, idx)   # the lenses
     return np.where(img[..., 3] >= 0.5, idx, 0).astype(np.uint8)
+
+
+def _tail(r, gr, b):
+    """Its tail lights' lenses: their marker is blue (ct_models.OBJ_CARS), the car white."""
+    return b - np.maximum(r, gr) > 30            # (nothing else on it is blue: the edges count)
 
 
 def register():
     global _palette
     entry = dict(bank=BANK, view_banks=VIEW_BANKS, palette=None, quantize=_quantize,
-                 driver=False, drift=g._rom_addr(DRIFT), jump=g._rom_addr(JUMP),
+                 driver=False, tail=_tail, drift=g._rom_addr(DRIFT), jump=g._rom_addr(JUMP),
                  race_pal=g._rom_addr(RACE_PAL), menu_pal=g._rom_addr(MENU_PAL))
     g.EXTRA_CARS[NAME] = entry
     if _palette is None:

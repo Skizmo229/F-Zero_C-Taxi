@@ -59,8 +59,8 @@ SEDAN_MENU5 = 0x7EFFEB                  # sedan.py's: the car select's second pa
 # select's setup); flyover.py then shows the driven car's picture from above
 MASTER_FLY, MASTER_FLY_VALUE = 0x7EFFDD, 0x4D
 BIKE_FLAG, BIKE_VALUE = 0x7EFFDF, 0xB1  # sedan.py's: the bike taxi chosen (bike.py; cleared here)
-BIEBAR_FLAG, BIEBAR_VALUE = 0x7EFFD8, 0xBB   # sedan.py's: Bie-Bar chosen (biebar.py; cleared here)
-DINITIAL_FLAG, DINITIAL_VALUE = 0x7EFFDA, 0xD1   # sedan.py's: Dinitial chosen (dinitial.py; cleared here)
+BIEBAR_FLAG, BIEBAR_VALUE = 0x7EFFC0, 0xBB   # sedan.py's: Bie-Bar chosen (biebar.py; cleared here)
+DINITIAL_FLAG, DINITIAL_VALUE = 0x7EFFC2, 0xD1   # sedan.py's: Dinitial chosen (dinitial.py; cleared here)
 SEDAN_TITLE = 0x2D8000                  # sedan.py's title routine (the unlock code)
 PRACTICE_PICK = 0x7EFFF0                # practice_music.PICK, cleared on the title
 VMODE = 0x7E1F88                        # X: 0 menu, 1 no background, 2 big scopes (sound_viz.py)

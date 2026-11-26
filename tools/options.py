@@ -103,12 +103,12 @@ def options_oam():
 
 
 def engine_oam():
-    """ENGINE as 12 OAM entries (the race HUD's font, as SFX VOLUME's label)."""
+    """ENGINE as 12 OAM entries (the title menu's font, as SFX VOLUME's label)."""
     out = bytearray()
     for i, c in enumerate("ENGINE"):
-        t, x = st.GLYPHS[c], ENGINE_X + 8 * i
-        out += bytes([x, ENGINE_Y, t & 0xFF, sfx.TEXT_ATTR | t >> 8])
-        out += bytes([x, ENGINE_Y + 8, (t + 16) & 0xFF, sfx.TEXT_ATTR | (t + 16) >> 8])
+        t, x = sfx.TITLE_FONT[c], ENGINE_X + 8 * i
+        out += bytes([x, ENGINE_Y, t & 0xFF, sfx.TITLE_ATTR & 0xFE | t >> 8])
+        out += bytes([x, ENGINE_Y + 8, (t + 16) & 0xFF, sfx.TITLE_ATTR & 0xFE | (t + 16) >> 8])
     return bytes(out)
 
 

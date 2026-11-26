@@ -34,10 +34,17 @@ borrows GRAND PRIX's, while the page shows. The menu's cursor keeps the game's i
 (0-1 on the main page, 2-4 on the options page, where item 2 is SOUND TEST instead of
 OPTIONS).
 
-The text in the race HUD's font (the track's number and name, SFX VOLUME, ENGINE) and the
-sliders now use sprite palettes 6 and 7 (7 when chosen), which nothing on the title uses once
-the menu is up: the menu's greens with a black shadow. In the menu's own palette that
-font's shadow colour is white, which gave the letters a white border.
+SFX VOLUME and ENGINE are in the title menu's own font (GRAND PRIX's: green and white, black
+outline, palette 1, and 2 while chosen, as the menu blinks), 8x16 letters. It has the letters of
+GRAND PRIX, PRACTICE and SOUND TEST; F, V, L and M are drawn in its style from its E, U and N
+(`sfx_volume.TITLE_GLYPHS`) in the only blank top/bottom pairs of the title's second sprite
+name table (261/277, 487/503, 491/507, 495/511; the scopes use the first), uploaded each title
+frame with the slider's tiles.
+
+The text in the race HUD's font (the track's number and name) and the sliders use sprite
+palettes 6 and 7 (7 when chosen), which nothing on the title uses once the menu is up: the
+menu's greens with a black shadow. In the menu's own palette that font's shadow colour is
+white, which gave the letters a white border.
 
 The engines: every voice's pitch goes through one routine in the sound driver ($0A23), and
 the engines are the voices playing sample $28. The driver now shifts those voices' pitch
@@ -765,7 +772,7 @@ car select, its menu palette and orange header colours.
 
 **The car select** (`tools/sedan.py`): the second page's cars (`$52` = 0, Axel's car, and a
 flag each: the bike's `$7E:FFDF`) come from rows 4 on by table: the setup works out which
-are unlocked (a set, `$7E:FFD9`: the highest step of the ladder reached, so the bike; the bike
+are unlocked (a set, `$7E:FFC1`: the highest step of the ladder reached, so the bike; the bike
 and Bie-Bar; those and Dinitial; all four with the sedan), and the cursor's last row, each
 row's car, its sprite's y and its screen come from that. The second page is one BG2 screen per
 set and chosen row (ten; the list empty but for the marker, the others' dim icons and ▲, the
@@ -889,7 +896,11 @@ Bie-Bar's is (and `$761A0` back for the first page).
 **The model** (`ct_models.OBJ_CARS`, `read_obj`): read from the zip as downloaded; scaled
 to about the taxis' width (0.085), turned to face +z (its nose was at -z), set on the ground,
 and its normals flipped (the file's point inward: lit from inside, it rendered at half
-brightness). No driver: a closed coupe, the windows tinted.
+brightness). No driver: a closed coupe, the windows tinted. Its tail lights blink as the
+taxis' do: their red in the texture (a box, `lenses`) becomes a blue marker when it's loaded,
+which its quantizer makes entry 7, the colour the game pulses. (The extra cars' flags and the
+second page's set are at `$7E:FFC0`-`$FFC2`: they'd first gone in `$FFD8`-`$FFDA`, inside
+`options.py`'s cursor table.)
 
 **Graphics** (`tools/dinitial.py`): the pipeline as an extra car, like the bike's. Banks $28
 (race tiles, views, icons, lives), $29-$2A (car-select views), $2B (the rest); its drift tiles
