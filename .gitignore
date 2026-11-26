@@ -7,11 +7,17 @@ rom_orig/
 # The emulator (a downloaded program)
 Mesen.exe
 
-# Build output and previews: python tools/build.py makes them
-out/
+# Build output and previews: python tools/build.py makes them (all but the patch, which
+# is what's shared: rebuild before committing so it matches the source)
+out/*
+!out/F-Zero C-Taxi.ips
 
 __pycache__/
 *.pyc
 
 # Third-party transcriptions the songs are arranged from (kept locally)
 MIDI/
+
+# The downloaded AE86 model Dinitial is rendered from (someone else's work, licence unknown;
+# ct_models.OBJ_CARS reads it from here)
+toyota-corolla-ae86-super-drift-3d/

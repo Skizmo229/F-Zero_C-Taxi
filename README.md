@@ -9,6 +9,8 @@ Line** and **Inner Logic**. The title screen plays **Change the World**.
 - Play: open `out/F-Zero C-Taxi.sfc` in Mesen (or any SNES emulator).
 - Share: `out/F-Zero C-Taxi.ips` patches an untouched `F-ZERO (U) [!]` ROM (512 KB, no header,
   MD5 `6f334790120e1fe1a972ff184d2cfc50`) into the same file.
+  It's the one file of `out/` the repository keeps: rebuild before committing so it matches
+  the source.
 - Rebuild: `python tools/build.py` (needs `mido`, `numpy`, `pillow`; reads the ROM from the
   zip here, All I Want's MIDI from `C:/Projects/music/aiw/Alliwant.mid` and the other four
   from `MIDI/`).
