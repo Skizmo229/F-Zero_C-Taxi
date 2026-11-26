@@ -23,9 +23,10 @@ and DMA in Mesen, see README):
   engine glows). The taxi uses it for its tail lights.
 * The lives icon in the race HUD: one 16x16 sprite, $08:EAA0 (tiles 456/457) and $08:EAE0
   (472/473).
-* The car-select screen spins the car from side view to rear view and back: 9 frames at
-  $08:8000 (the rear, a mirrored 24x32 half) and $08:8180 + 0x300*k (k = 0..7, 48x32: a row of
-  12 tiles for the top 16 pixels, then a row of 12 for the bottom).
+* The car-select screen spins the car all the way round with the rivals' near views (0-12,
+  the other half flipped): $08:8000 (the rear, a mirrored 24x32 half) and $08:8180 + 0x300*k
+  (48x32: a row of 12 tiles for the top 16 pixels, then a row of 12 for the bottom). The
+  taxis' spin now has views of its own, at one scale (SPIN_VIEWS).
 * Palette 4 is at ROM $7CD80 (one copy, used by both screens).
 """
 import os
@@ -594,19 +595,57 @@ def rival_rgba(angle, flat=1.0, box=(48, 32), min_h=22, right=False, full_ends=F
     return img
 
 
+# The car-select spin (views 0-12: straight behind round to straight ahead, the other half
+# flipped; it goes all the way round) at one scale for all thirteen, so the car keeps its
+# size as it turns: the rivals' views each fill the
+# box, which drew it from behind at twice its size from the side (a long car in a 48x32 box).
+# The scale is the largest at which the longest view fits; every view is stretched up by
+# SPIN_STRETCH, about as the side views were. Half the spin is drawn flipped, from the
+# pre-mirrored set (as the race's, FLIP_BANK), so both sets are redrawn. The taxis' spin views
+# are in banks of their own (MENU_BANK + car and MENU_FLIP_BANK + car: copies of the car's two
+# view banks with views 0-12 redrawn), which sedan.py's view-bank routine picks on the menus
+# ($54 = 1); an extra car's view banks are only read on the menus, so its views 0-12 are
+# redrawn in place.
+SPIN_VIEWS = 13
+SPIN_STRETCH = 1.3
+MENU_BANK = 0x2E                            # banks $2E-$31
+MENU_FLIP_BANK = 0x32                       # banks $32-$35
+
+
+def spin_rgba(angle, right=False, box=(48, 32)):
+    """The taxi turned `angle` degrees nose-left for the car-select spin, at the spin's one
+    scale, whole (with the driver in his seat), sitting on the box's floor. right: turned right
+    instead, stored mirrored (as rival_rgba's)."""
+    sx, sy = scale()
+
+    def dims(f):
+        x0, y0, x1, y1 = bbox(frames()[f])
+        return x1 - x0, (y1 - y0) * sy / sx * SPIN_STRETCH
+    s = min(min(box[0] / w, box[1] / h)
+            for w, h in (dims(_view_frame(a, full_ends=True)) for a in ANGLES[:SPIN_VIEWS]))
+    f = _view_frame(angle, right, full_ends=True)
+    w, h = dims(f)
+    img = view(f, min(box[0], round(w * s)), min(box[1], round(h * s)), box)
+    return img[:, ::-1] if right else img
+
+
 def view_table(rom):
     """-> (offsets, bytes per DMA row) of views 0-57, as the ROM has them now."""
     return ([rom[TABLE_OFFS + 2 * i] | rom[TABLE_OFFS + 2 * i + 1] << 8 for i in range(58)],
             [rom[TABLE_SIZES + i] * 2 for i in range(58)])
 
 
-def write_rivals(rom, bank=None, right=False, table=None, full_ends=False):
+def write_rivals(rom, bank=None, right=False, table=None, full_ends=False, spin=False):
+    """spin: views 0-12 are the car-select spin's (spin_rgba), not the rivals'."""
     bank = bank or car_bank()
     offs, sizes = table or view_table(rom)
     imgs = []
     for i in range(26):
         group, k = divmod(i, 13)
-        img = rival_image(ANGLES[k], flat=0.85 if group else 1.0, right=right, full_ends=full_ends)
+        if spin and i < SPIN_VIEWS:
+            img = quantize(spin_rgba(ANGLES[k], right))
+        else:
+            img = rival_image(ANGLES[k], flat=0.85 if group else 1.0, right=right, full_ends=full_ends)
         imgs.append(img)
         n = sizes[i] // 32                                  # tiles per DMA row
         off = lorom(bank, offs[i])
@@ -764,8 +803,15 @@ def write_view_banks(rom, table):
         bank = EXTRA_CARS[CAR]["view_banks"][right] if CAR in EXTRA_CARS else base + CAR
         dst = lorom(bank, 0x8000)
         assert set(rom[dst:dst + 0x8000]) == {0xFF}, f"bank ${bank:02X} not free"
-        write_rivals(rom, bank=bank, right=right, table=table, full_ends=True)
+        write_rivals(rom, bank=bank, right=right, table=table, full_ends=True, spin=CAR in EXTRA_CARS)
         write_small_views(rom, bank=bank, right=right, table=table, full_ends=True)
+    if CAR in EXTRA_CARS:
+        return
+    for base, menu, right in ((VIEW_BANK, MENU_BANK, False), (FLIP_BANK, MENU_FLIP_BANK, True)):
+        src, dst = lorom(base + CAR, 0x8000), lorom(menu + CAR, 0x8000)   # the taxi's menu banks
+        assert set(rom[dst:dst + 0x8000]) == {0xFF}, f"bank ${menu + CAR:02X} not free"
+        rom[dst:dst + 0x8000] = rom[src:src + 0x8000]
+        write_rivals(rom, bank=menu + CAR, right=right, table=table, full_ends=True, spin=True)
 
 
 def write_view_hooks(rom):

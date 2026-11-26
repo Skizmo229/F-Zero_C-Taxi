@@ -742,7 +742,13 @@ def program(next_nmi, view_bank_code, get_car):
           ("LDA", "imm", VIEW_BANKS[1]), ("BIT", "dp", 0x24), ("BMI", "vbset"),
           ("LDA", "imm", VIEW_BANKS[0]),
           "vbset:", ("STA", "long", 0x7E0AF0), ("RTL",),
-          "vborig:", ("JML", "long", view_bank_code)]
+          # a taxi: on the menus its menu banks (the spin at one scale, taxi_gfx.MENU_BANK;
+          # flipped: MENU_FLIP_BANK, as the race's)
+          "vborig:", ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BNE", "vbtx"),
+          ("LDA", "longx", 0x7E1131), ("CLC",), ("ADC", "imm", g.MENU_BANK),
+          ("BIT", "dp", 0x24), ("BPL", "vbset"), ("ADC", "imm", g.MENU_FLIP_BANK - g.MENU_BANK),
+          ("BRA", "vbset"),
+          "vbtx:", ("JML", "long", view_bank_code)]
     # master: the Master ending's start (in place of LDA $0F3D; BEQ; JMP $9CB2)
     a += ["master:", ("db", bytes.fromhex("ad3d0f")), ("BNE", "mset"), ("JML", "long", 0x839BB0),
           "mset:", ("PHP",), ("SEP", "imm", 0x30),

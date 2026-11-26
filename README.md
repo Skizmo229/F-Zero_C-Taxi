@@ -423,6 +423,15 @@ driver at all (at 16x16 he was only a dark smudge; the user's pick). (Before, th
     the left;
   - the rival routine's bank load (`$00:F2EE`, car + 8) jumps to `$13:8D00`, which picks one
     of the two by the flip flag `$24`.
+- The car-select spin keeps the car's size as it turns. It goes all the way round with views
+  0-12 (and their flipped twins), which as the rivals' views each fill their 48x32 box: a long
+  taxi was drawn twice as big from behind or ahead as from the side. The spin has views of its
+  own, at one scale for all thirteen (the largest at which the side view fits, stretched up
+  1.3x as the side views were; `taxi_gfx.spin_rgba`), in the taxis' menu banks: `$2E`-`$31` as
+  seen, `$32`-`$35` turned right and mirrored (copies of the view banks with views 0-12
+  redrawn). The view-bank routine (`sedan.py`'s, in front of `$13:8D00`) picks them on the
+  menus (`$54` = 1); in a race (`$54` = 2) the rivals keep theirs. The extra cars' view banks
+  are only read on the menus, so their views 0-12 are redrawn in place.
   The views in the car's own bank stay for the list icons and the lives icon, which read them
   directly. The jump view is still a mirrored half with him centred; the lives icon has no
   driver.
