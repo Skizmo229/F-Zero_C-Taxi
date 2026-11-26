@@ -612,20 +612,35 @@ MENU_BANK = 0x2E                            # banks $2E-$31
 MENU_FLIP_BANK = 0x32                       # banks $32-$35
 
 
+_spin_boxes = {}
+
+
+def spin_box():
+    """The turntable area every spin view is cut from: the union of the car's boxes over the
+    spin's angles, both ways round. One crop and one scale for all of them, so the car turns
+    in place (the turntable's axis stays put) rather than each view sitting on its own lowest
+    pixel (the near bumper from behind, the wheels from the side), which bobbed it."""
+    if CAR not in _spin_boxes:
+        bbs = [bbox(frames()[_view_frame(a, r, full_ends=True)])
+               for a in ANGLES[:SPIN_VIEWS] for r in (False, True)]
+        _spin_boxes[CAR] = (min(b[0] for b in bbs), min(b[1] for b in bbs),
+                            max(b[2] for b in bbs), max(b[3] for b in bbs))
+    return _spin_boxes[CAR]
+
+
 def spin_rgba(angle, right=False, box=(48, 32)):
-    """The taxi turned `angle` degrees nose-left for the car-select spin, at the spin's one
-    scale, whole (with the driver in his seat), sitting on the box's floor. right: turned right
+    """The taxi turned `angle` degrees nose-left for the car-select spin: spin_box scaled to fit
+    the box (stretched up by SPIN_STRETCH), centred, on the box's floor. right: turned right
     instead, stored mirrored (as rival_rgba's)."""
     sx, sy = scale()
-
-    def dims(f):
-        x0, y0, x1, y1 = bbox(frames()[f])
-        return x1 - x0, (y1 - y0) * sy / sx * SPIN_STRETCH
-    s = min(min(box[0] / w, box[1] / h)
-            for w, h in (dims(_view_frame(a, full_ends=True)) for a in ANGLES[:SPIN_VIEWS]))
-    f = _view_frame(angle, right, full_ends=True)
-    w, h = dims(f)
-    img = view(f, min(box[0], round(w * s)), min(box[1], round(h * s)), box)
+    x0, y0, x1, y1 = spin_box()
+    w, h = x1 - x0, (y1 - y0) * sy / sx * SPIN_STRETCH
+    s = min(box[0] / w, box[1] / h)
+    W, H = min(box[0], round(w * s)), min(box[1], round(h * s))
+    small = shrink(frames()[_view_frame(angle, right, full_ends=True)], W, H, box=(x0, y0, x1, y1))
+    img = np.zeros((box[1], box[0], 4))
+    x = (box[0] - W) // 2
+    img[box[1] - H:, x:x + W] = small
     return img[:, ::-1] if right else img
 
 

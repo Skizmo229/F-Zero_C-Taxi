@@ -426,8 +426,10 @@ driver at all (at 16x16 he was only a dark smudge; the user's pick). (Before, th
 - The car-select spin keeps the car's size as it turns. It goes all the way round with views
   0-12 (and their flipped twins), which as the rivals' views each fill their 48x32 box: a long
   taxi was drawn twice as big from behind or ahead as from the side. The spin has views of its
-  own, at one scale for all thirteen (the largest at which the side view fits, stretched up
-  1.3x as the side views were; `taxi_gfx.spin_rgba`), in the taxis' menu banks: `$2E`-`$31` as
+  own, all cut from one turntable area (the union of the car's boxes over the spin's angles,
+  `taxi_gfx.spin_box`) at one scale (the side view fits, stretched up 1.3x as the side views
+  were; `taxi_gfx.spin_rgba`), so the car turns in place: set on each view's lowest pixel
+  (the near bumper from behind, the wheels from the side) it bobbed. In the taxis' menu banks: `$2E`-`$31` as
   seen, `$32`-`$35` turned right and mirrored (copies of the view banks with views 0-12
   redrawn). The view-bank routine (`sedan.py`'s, in front of `$13:8D00`) picks them on the
   menus (`$54` = 1); in a race (`$54` = 2) the rivals keep theirs. The extra cars' view banks
