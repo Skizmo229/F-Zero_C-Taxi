@@ -155,6 +155,8 @@ def build(music=True, gfx=True, log=print):
         sedan.apply(rom, log=log)
         import flyover                      # the Master ending flies the driven car (chains the NMI)
         flyover.apply(rom, log=log)
+        import endings                      # the endings' text and car, the sedan's records (chains the NMI)
+        endings.apply(rom, log=log)
         import grounded                     # the rivals sit on their shadows, not hover
         grounded.apply(rom, log=log)
         import sedan_stats                  # the sedan handles with the four taxis' average

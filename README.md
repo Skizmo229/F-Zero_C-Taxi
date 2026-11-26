@@ -593,10 +593,9 @@ from the frame counter and the three palettes take it and the hues a third and t
 the way round. Checked in Mesen: the palettes hold through a race and differ between races.
 Not seen on an actual traffic car in Mesen (none came close in the runs).
 
-**The endings:** the Master ending's flyover shows the sedan from above, paint cycling
-(see "The Master ending's flyover" below). The Expert ending (`$03:9BB0`) hides every
-sprite and shows only the staff credits' text, so no car is drawn for any machine (checked
-in Mesen with the sedan: no car sprites from the credits' start).
+**The endings and the records:** the Master ending flies the sedan from above, paint
+cycling, and signs off FROM ALL FOUR DRIVERS. The Expert credits show it on the left. Its
+best times show a red sedan on the Records screen (see "The endings and the records" below).
 
 ### The sedan's stats
 
@@ -651,6 +650,61 @@ Checked in Mesen (the ending forced in a Knight league race, Master class):
   the demo taxi's all through, and the title cleared the flag after it.
 
 Not checked: a real Master win (the ending was forced), and leaving the Records menu.
+
+## The endings and the records
+
+`tools/endings.py` (code and data at `$1F:D000`, the Master texts at `$1F:F000`).
+
+**The Master ending's text** now reads THE RACE IS OVER... / YOU'RE A CRAZY TAXI MASTER!! /
+SEE YOU ON THE NEXT FARE. / FROM AXEL (B.D. JOE, GENA, GUS; the sedan: ALL FOUR DRIVERS) /
+AND THE CRAZY TAXI CREW. The text is a script (`$03:9DF1`: `F1 x y` place, `F0` space, `F2 n`
+wait, `F3` clear, `F5` fade, `F4` end); there's a copy per car, and the four reads of it
+(`$03:9D74`, `$9DC8`, `$9DD0`, `$9DE0`) take the copy for the car in `$0F51` (the sedan's when
+its flag is set). The font has `.` `?` `'` `"` `-` and a single `!!` glyph, no comma.
+
+**The sedan's flyover was cut short.** The flyover replays a recorded run that only works
+with the first car's handling, as the attract demo does, and the sedan had its averaged
+handling, so its run went off and the ending stopped after about 880 frames instead of
+2230, partway through the text. In the flyover the sedan now drives with the game's own
+values (`sedan_stats.py`'s test also checks the flyover flag); its whole sign-off shows.
+
+**The Expert credits** keep the staff and end CONGRATULATIONS!! / NOW TRY 'MASTER' /
+FOR YOUR CRAZY LICENSE. / SEE YOU AGAIN. (the list moved, as it's longer: the three
+`LDA $02:C74F,X`). On the left, the car you drove rides along, from above (`flyover.py`'s
+picture, whole, as two 16x16 sprites in its race palette; the sedan's cycles). The credits
+put each letter in the next OAM entry round the buffer; they now stop at entry 125
+(`$03:9C9B`), and the NMI writes the car into entries 126-127 straight to OAM, after the
+game's OAM upload, with its tiles in sprite tiles 256-305 (the credits' font is 320 on).
+
+**The records:** a record is 3 bytes, the first full (valid, practice, the car's 2 bits,
+the minutes), and the sedan's car bits are Axel's. So a sedan record sets bit 7 of the
+seconds byte, which is BCD (0-59) and never has it: set where a record is written
+(`$02:C452`, `$C471`) and masked where the seconds are read (`$00:AB5C`, `$00:CFA0`, the
+race's record times; `$02:C3B8`, the comparison that places a new time; `$03:8E9D`, the
+Records screen). The save's checks are plain sums, so the bit is kept. The Records screen
+queues each taxi's lives icon (`$00:CF43`, tiles 256 + 2 x car, palette 4 + car); after
+Gus's, the sedan's is queued too (tiles 264-265 / 280-281), drawn in Axel's palette as a red
+sedan, and the icon routine (`$03:8EF2`) uses it for a marked record.
+
+**The sedan's paint cycle** no longer runs on the title and the Records screen (`$54` = 0).
+After the Master ending the game goes to Records without the title's init, so the sedan's
+flags were still set there and the cycle recoloured palette 4, Axel's icons.
+
+Checked in Mesen:
+- **The Master text**, for B.D. Joe and the sedan (the ending forced in a Knight league race):
+  each line, and the sign-off with the driver's name, the sedan's in full before the fade.
+- **The sedan's flyover:** 1442-3672, as long as a taxi's (1442-3679).
+- **The Expert credits** (forced, with B.D. Joe and the sedan): the car on the left in
+  its colours, the sedan's cycling. The credits' sprites, read back from OAM, spell the staff
+  and the new closing lines, centred, and never use entries 126-127. (Forced from a race, the
+  credits' font isn't loaded, so their letters show as garbage on screen; that's the same
+  in the original game.)
+- **A sedan record:** a race with the sedan, finished at once (lap counter set to 4 before
+  the start), saved `80 80 06`, 0'00"06 marked, placed after the two equal times; Mute City
+  I's records then show it as 0'00"06 with the red sedan, and Axel's with his.
+
+Not checked: a real Master or Expert win, the race's own display of the record times, and
+a sedan record of a minute or more.
 
 ## The rivals sit on their shadows
 
@@ -711,4 +765,6 @@ pixels below the taxi's bottom edge, and the count of blank lines before it (43)
   driver's and smoke's car reads).
 - `tools/flyover.py`: the Master ending's flyover, the driven car from above (code and tiles
   at $13:D000, chained into the NMI), from `overhead_views.png`.
+- `tools/endings.py`: the Master text per driver, the Expert credits' lines and car, and the
+  sedan's records and icon (code and data at $1F:D000, scripts at $1F:F000).
 - `tools/make_ips.py`: the patch.

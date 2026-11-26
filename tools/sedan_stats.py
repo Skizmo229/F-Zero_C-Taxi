@@ -82,10 +82,15 @@ def program(avg):
 
     def pick(name, orig, mine):
         """A routine that runs `orig` (the game's own) or, for the sedan, `mine`. A, the flags
-        and the register widths come through the test unchanged."""
+        and the register widths come through the test unchanged. In the Master ending's
+        flyover (sedan.FLY set, $58 = 1) the sedan drives with the game's own values: the
+        flyover replays a recorded run that only works with them (like the attract demo)."""
         return [f"{name}:", ("PHA",), ("PHP",), ("SEP", "imm", 0x20),
                 ("LDA", "long", sedan.SEDAN), ("CMP", "imm", sedan.SEDAN_VALUE),
-                ("BEQ", f"{name}_s"), ("PLP",), ("PLA",)] + orig + [("RTL",),
+                ("BNE", f"{name}_o"),
+                ("LDA", "long", sedan.FLY), ("CMP", "imm", sedan.FLY_VALUE), ("BNE", f"{name}_s"),
+                ("LDA", "long", 0x000058), ("CMP", "imm", 0x01), ("BNE", f"{name}_s"),
+                f"{name}_o:", ("PLP",), ("PLA",)] + orig + [("RTL",),
                 f"{name}_s:", ("PLP",), ("PLA",)] + mine + [("RTL",)]
 
     LDY52 = ("db", bytes.fromhex("a452"))

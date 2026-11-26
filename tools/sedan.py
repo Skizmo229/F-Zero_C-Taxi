@@ -477,7 +477,10 @@ def program(next_nmi, view_bank_code, get_car):
           ("LDA", "dp", 0x54), ("CMP", "imm", 0x01), ("BNE", "nrace"),
           ("LDA", "long", MENU5), ("CMP", "imm", MENU5_VALUE), ("BNE", "nrace"),
           ("JMP", "abs", "nmenu"),
-          "nrace:", ("LDA", "long", HUE_ON), ("CMP", "imm", HUE_ON_VALUE), ("BNE", "nskip"),
+          # (not on the title and the records, $54 = 0: after the Master ending the game goes
+          # to the records without the title's init, and palette 4 is Axel's icons there)
+          "nrace:", ("LDA", "dp", 0x54), ("BEQ", "nskip"),
+          ("LDA", "long", HUE_ON), ("CMP", "imm", HUE_ON_VALUE), ("BNE", "nskip"),
           ("LDA", "long", SEDAN), ("CMP", "imm", SEDAN_VALUE), ("BEQ", "non"),
           "nskip:", ("JMP", "abs", "nout"),
           "non:", ("JSR", "abs", "hue4"), ("JMP", "abs", "nout")]
