@@ -99,13 +99,20 @@ def check_places(blocks, reps):
 
 
 def check_tables(A, rom):
-    """Every song number 8-17 points at a new song's playlist (15 at Change the World's, for
-    practice); each course plays the song
+    """Song 4 points at Inner Logic's playlist, song 5 still at the game's own results theme
+    ($A080), and every song number 8-17 at a new song's (15 at Change the World's, for
+    practice); the records screen asks for song 4; each course plays the song
     ct_songs.COURSES says (the ROM's table), each league each song once."""
     ok, lines = True, []
-    starts = {s: ct_songs.SLOTS[s][0] for s in (4, 9, 12, 13, 16)}      # 4: Change the World (15)
+    starts = {s: ct_songs.SLOTS[s][0] for s in (4, 9, 12, 13, 15, 16)}
     starts[8] = aiw_song.PLAYLIST
-    for n in range(8, 18):
+    starts[5] = 0xA080
+    if rom is not None:
+        good = rom[ct_songs.RECORDS_SONG] == 4
+        ok &= good
+        lines.append(f"records screen ($03:8274) asks for song {rom[ct_songs.RECORDS_SONG]} "
+                     f"{'OK' if good else 'WRONG, want 4'}")
+    for n in [4, 5] + list(range(8, 18)):
         at = A[0x1FD6 + 2 * n] | A[0x1FD7 + 2 * n] << 8
         want = starts.get(n, starts.get(ct_songs.ALIASES.get(n)))
         ok &= at == want

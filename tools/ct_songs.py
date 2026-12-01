@@ -1,13 +1,19 @@
 """Four more Crazy Taxi songs as F-Zero course music, arranged like All I Want (aiw_song.py),
 so that each league's five races play all five songs: All I Want on its Mute City, and each of
-these four on one of its other four courses.
+these four on one of its other four courses. And two more off the courses: the title's
+(also the results, records and credits) and practice's extra pick.
 
     python tools/ct_songs.py         # sizes, placement and the course map; writes nothing
 
     song  9  Them and Us (Bad Religion)          Big Blue, Red Canyon I, Red Canyon II
     song 12  Ten in 2010 (Bad Religion)          Sand Ocean, Port Town I, Port Town II
     song 13  Way Down the Line (The Offspring)   Death Wind I, White Land I, Death Wind II
-    song 16  Inner Logic (Bad Religion)          Silence, White Land II, Fire Field
+    song 16  Don't Pick It Up (The Offspring)    Silence, White Land II, Fire Field
+    song  4  Inner Logic (Bad Religion)          the title, the Expert credits; as song 5 the
+                                                 results after each race and the records
+    song 15  Change the World (The Offspring)    practice races, when it's picked
+
+Until 2026-11-30 Inner Logic was song 16 and Change the World the title's song 4.
 
     Knight: Mute City I (8), Big Blue (9), Sand Ocean (12), Death Wind I (13), Silence (16)
     Queen:  Mute City II (8), Port Town I (12), Red Canyon I (9), White Land I (13), White Land II (16)
@@ -51,13 +57,22 @@ GRID = 6
 
 # The course songs' own data regions in the original sound RAM (songs 9-17), all free now,
 # and the title theme's (song 4).
-SLOTS = {4: (0x3CC0, 0x3E66),           # the title theme's (Change the World takes song 4)
+SLOTS = {4: (0x3CC0, 0x3E66),           # the title theme's (Inner Logic takes song 4)
          9: (0x2974, 0x31D7), 10: (0x31D7, 0x3857), 11: (0x3857, 0x3BFA),
          12: (0xA22D, 0xA85A), 13: (0xA85A, 0xAEAF), 14: (0xAEAF, 0xB433),
          15: (0xB433, 0xBA81), 16: (0xBA81, 0xC2B3), 17: (0xC2B3, 0xC90D)}
 SONG_TABLE = 0x1FD6             # sound RAM: two bytes per song number, its playlist's address
 # Song numbers no course plays any more -> the new song their entry points at
-ALIASES = {10: 12, 11: 16, 14: 13, 15: 4, 17: 13}     # 15: Change the World in practice races
+ALIASES = {10: 12, 11: 16, 14: 13, 17: 13}
+# The records screen (after a league, and the title's RECORDS) starts song 5, the game's own
+# results theme. Its setup's LDA #$05 / STA $46 ($03:8274) asks for song 4, Inner Logic,
+# instead.
+RECORDS_SONG = 0x18000 + (0x8274 - 0x8000) + 1     # the immediate's file offset (bank $03)
+# The results screen after every race asks for song 5 too, every frame (LDA #$05 / STA $46 at
+# $00:CC41). Since 2026-12-01 it asks for song 7 (the user's pick: the sound test's SONG 7,
+# number 06), F-Zero's own song whose use was never found.
+RESULTS_SONG = 0x00000 + (0xCC41 - 0x8000) + 1     # the immediate's file offset (bank $00)
+RESULTS_SONG_NUMBER = 7
 INST = {0: N.BASS, 1: N.GUITAR, 2: N.GUITAR, 3: N.BRASS, 4: N.perc(N.KICK)}
 
 # ROM $03:9E68: the song (minus 8) for each internal course index
@@ -115,7 +130,19 @@ SONGS = [
          # slow-down) and the next four bars (10-13: the guitar riff alone, then the band's
          # first bar) are left out, at the user's request
          sections=[(14, 108)], loop=0),
-    dict(key="il", title="Inner Logic", artist="Bad Religion", song=16,
+    dict(key="dpiu", title="Don't Pick It Up", artist="The Offspring", song=16,
+         midi="The Offspring - Don't Pick It Up (gerth, VGMusic).mid",
+         # tracks: 1 Voc1, 2 Voc2, 3 bass, 4 drums, 5-6 Guit1 (the riff: arpeggios in bars
+         # 2-8, an octave line in 9-16, then the chords), 7-8 Guit2 (the chords throughout),
+         # 9-10 Guit3 (a few fills). Guit2 on the guitar voices; Guit1's intro line fills the
+         # vocal's voice where the vocal rests (bars 2-16).
+         bass=[part(3)], guitar=[part(8)], guitar_fill=[],
+         lead=[part(1, -12)], fill=[part(2, -12), part(6, 0, (2, 16))], drums=[part(4)],
+         # from bar 2 (bar 1 is silent) to 77, at 175 BPM throughout: the last two bars (the
+         # final chords, slowing to 143 and 90 BPM) are left out, so it loops straight back
+         # into the intro
+         sections=[(2, 77)], loop=0),
+    dict(key="il", title="Inner Logic", artist="Bad Religion", song=4,
          midi="Bad Religion - Inner Logic (Fred the Necromancer, VGMusic).mid",
          # no programs or names in the file: 1 the melody (it carries the lyric events),
          # 2 and 6 chords, 3 a single-note guitar riff, 4 bass, 5 drums
@@ -123,8 +150,11 @@ SONGS = [
          lead=[part(1)], fill=[], drums=[part(5)],
          # from bar 3, where the bass and drums come in, at 150 BPM throughout: the guitar's
          # two-bar intro at 120 BPM (and the melody's pickup note) is left out
-         sections=[(3, 120)], loop=0),
-    dict(key="ctw", title="Change the World", artist="The Offspring", song=4,
+         sections=[(3, 120)], loop=0,
+         # the title's song is the first after power-on: echo off for its first beat, or the
+         # echo buffer's power-on junk comes out as a loud pop (nspc_song.encode_song)
+         quiet_echo=48),
+    dict(key="ctw", title="Change the World", artist="The Offspring", song=15,
          midi="The Offspring - Change the World (Denis Zalevsky).mid",
          # tracks: 1 Voc1, 2 Guit1 (the intro riff, bars 10-41 and 126-157), 3 bass, 4 and 7
          # drums, 5 Guit2 (the chords), 6 Voc2 (a few backing notes); 8 and 9 double 2 and 5.
@@ -149,14 +179,16 @@ SONGS = [
          # and the drums stay out of the echo: its 80 ms repeat doubled every hit of the
          # drums-only intro
          echo_voices=0x2F,
-         # from bar 2 (bar 1 is silent); 152 BPM, 165 from bar 34, 150 from 117, 165 from 150
-         sections=[(2, 186)], loop=0,
-         # the title's song is the first after power-on: echo off for its first beat, or the
-         # echo buffer's power-on junk comes out as a loud pop (nspc_song.encode_song)
-         quiet_echo=48),
+         # from bar 2 (bar 1 is silent); 152 BPM, then 165 from bar 34. Bars 118-149 (the
+         # intro's groove and riff again, at 150 BPM) are left out since 2026-11-30, so the
+         # bar-117 chorus goes straight on to bar 150: with the results theme (song 5) back,
+         # the songs were 20-odd bytes over sound RAM, and this practice-only song (4:37
+         # whole) was the one to cut.
+         sections=[(2, 117), (150, 186)], loop=0),
 ]
+PLAYS = {4: "the title, records and credits", 15: "practice races (picked)"}
 for _s in SONGS:
-    _s["courses"] = ", ".join(c for c in COURSE_NAMES if COURSES[c] == _s["song"]) or "the title screen"
+    _s["courses"] = ", ".join(c for c in COURSE_NAMES if COURSES[c] == _s["song"]) or PLAYS[_s["song"]]
 
 
 # ------------------------------------------------------------------ the MIDI
@@ -283,10 +315,11 @@ def tempo_plan(spec, tempos):
     plays at the MIDI's BPM * tpq / 48 in driver terms."""
     k = spec.get("tpq", 48) / 48
     start = (driver_sections(spec)[0][0] - 1) * N.BAR
+    end = driver_sections(spec)[-1][1] * N.BAR        # changes from here on are past the song
     first = N.tempo_byte(k * ([120.0] + [b for t, b in tempos if t <= start])[-1])
     at = {}
     for t, bpm in tempos:
-        if t > start:
+        if start < t < end:
             at[t] = N.tempo_byte(k * bpm)
     events, last = [], first
     for t in sorted(at):
@@ -347,6 +380,17 @@ def apply_courses(rom, log=print):
         songs = sorted(COURSES[c] for c in courses)
         assert songs == [8, 9, 12, 13, 16], (league, songs)
     log("courses: each league plays songs 8, 9, 12, 13 and 16 once (ROM $03:9E68)")
+
+
+def apply_records(rom, log=print):
+    """The records screen plays Inner Logic (song 4), and the results after each race song 7,
+    not the results theme (song 5)."""
+    assert bytes(rom[RECORDS_SONG - 1:RECORDS_SONG + 3]) == b"\xa9\x05\x85\x46"
+    rom[RECORDS_SONG] = 4
+    assert bytes(rom[RESULTS_SONG - 1:RESULTS_SONG + 3]) == b"\xa9\x05\x85\x46"
+    rom[RESULTS_SONG] = RESULTS_SONG_NUMBER
+    log(f"records: the records screen plays song 4, Inner Logic ($03:8274); the results "
+        f"after each race song {RESULTS_SONG_NUMBER} ($00:CC41)")
 
 
 def seconds(rep):

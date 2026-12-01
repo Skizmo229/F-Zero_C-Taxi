@@ -21,8 +21,9 @@ sfx_volume.py added):
   ($03:814B: LDX #$03 ... DEX, in sfx_volume.py's version) comes from `bound`: 2 or 4.
   Left and right on ENGINE change the octave, with the menu's confirm sound.
 * `late` runs at the end (after the sound test, the scopes, SFX VOLUME and the sedan's code
-  have drawn): on the main page it puts GRAND PRIX, PRACTICE and the (C) line back where the
-  game had them (rows 104, 128, 192), draws OPTIONS (the title font's own letters, 8x8 halves
+  have drawn): on the main page it puts GRAND PRIX and PRACTICE at rows 116 and 140 (the
+  game's 104 and 128, 12 lower since 2026-11-30) and the (C) line back at 192, draws OPTIONS
+  at 164 (the title font's own letters, 8x8 halves
   of its 16x16 pairs) in OAM 82-95, and hides the options page's sprites. On the options page
   it hides GRAND PRIX and PRACTICE and draws ENGINE in the (C) line's entries (38-49) and its
   slider in GRAND PRIX's (24-27, made 8x8), all hidden while the big scopes show. It sets
@@ -40,7 +41,8 @@ sfx_volume.py added):
   shadow (index 1) was white.
 * State (WRAM $7E:FFD2-$FFDC, which the game never writes): PAGE, OCTAVE, frames left to
   send, "OP" once set up (the first title frame after power-on: WRAM up here isn't cleared),
-  the cursor table (5 bytes), the rev's countdown.
+  the cursor table (5 bytes), the rev's countdown. Setting up clears the countdown too:
+  whatever power-on left there played a rev on the title.
 """
 import sound_test as st
 from sound_test import assemble, lorom, _hook
@@ -60,8 +62,8 @@ REV_LEVELS = bytes.fromhex(     # port 1 on the car select, a frame each, as the
     "b3b4b4b5 b5b6b6b7 b7b8b8b8 b8b9b9b9 b9bababa babbbbbb bbbcbcbc".replace(" ", ""))
 REV_STOP, REV_DELAY = 0xFE, 2
 
-MAIN_Y = [104, 128, 152]        # GRAND PRIX, PRACTICE, OPTIONS (the game's rows)
-OPTION_Y = [st.SOUND_TEST_Y, sfx.ROW_Y, 166]   # SOUND TEST, SFX VOLUME, ENGINE (items 2-4)
+MAIN_Y = [116, 140, 164]        # GRAND PRIX, PRACTICE, OPTIONS: the game's rows, 12 lower (2026-11-30)
+OPTION_Y = [st.SOUND_TEST_Y, sfx.ROW_Y, 178]   # SOUND TEST, SFX VOLUME, ENGINE (items 2-4; 12 lower since 2026-12-01)
 ENGINE_Y = OPTION_Y[2]
 ENGINE_SLIDER = 4               # segments
 ATTR, ATTR_LIT = 0x33, 0x35     # the menu's palette 1, and 2 for the blink ($00:8715)
@@ -143,6 +145,7 @@ def program():
           ("LDA", "long", MAGIC + 1), ("CMP", "imm", MAGIC_VALUE[1]), ("BEQ", "ready"),
           "init:", ("LDA", "imm", sfx.DEFAULT_OCTAVE), ("STA", "long", OCTAVE),
           ("LDA", "imm", 0x00), ("STA", "long", PAGE),
+          ("STA", "long", REV),       # power-on's leftover here played a rev on the title (2026-12-01)
           ("LDA", "imm", 0x06), ("STA", "long", SENDN),
           ("LDA", "imm", MAGIC_VALUE[0]), ("STA", "long", MAGIC),
           ("LDA", "imm", MAGIC_VALUE[1]), ("STA", "long", MAGIC + 1),

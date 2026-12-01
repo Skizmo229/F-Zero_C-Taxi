@@ -22,6 +22,8 @@ SRC = os.path.join(ROOT, "c-taxi.png")
 TEXT_H = 22                 # the lettering's height; plus the outline: 24 lines
 STRETCH = 1.3               # wider than the PNG's proportions: at 22 lines the letters run
 THRESHOLD = 150             # together otherwise (coverage, of 255, that counts as filled)
+DASH_CUT = (57, 79)         # PNG columns left out: the dash (46-89, longer than the C) halved
+                            # (2026-12-01, the user's request); only the dash is in 46-89
 TOP = 80                    # first line (the F-ZERO logo's last is 79)
 CENTRE_X = 124              # under F-ZERO's lettering (x 62-186)
 TILE0 = 160                 # first sprite tile (a 16-tile-wide grid, like VRAM's)
@@ -42,6 +44,12 @@ def pixels():
     """-> (width, height, rows of palette indices)"""
     im = Image.open(SRC).convert("RGBA")
     alpha = im.getchannel("A")
+    # the dash, half as long: its middle columns cut out (nothing else is in them)
+    a, b = DASH_CUT
+    left, right = alpha.crop((0, 0, a, alpha.height)), alpha.crop((b, 0, alpha.width, alpha.height))
+    alpha = Image.new("L", (left.width + right.width, alpha.height))
+    alpha.paste(left, (0, 0))
+    alpha.paste(right, (left.width, 0))
     bbox = alpha.point(lambda a: 255 if a > 64 else 0).getbbox()
     alpha = alpha.crop(bbox)
     w0, h0 = alpha.size

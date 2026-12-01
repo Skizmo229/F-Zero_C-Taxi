@@ -29,7 +29,8 @@ The NMI: the stub at $00:FFB3 (JSR $8470 / JSL ... / RTS) now calls this module,
 the above and then jumps on to sfx_volume's NMI (which calls the scopes').
 
 State (WRAM, not cleared at power-on, hence the keys): $7E:FFFB = $A5 while the car's tiles
-are to be uploaded, $7E:FFFC frames left to send, $7E:FFFD = $C3 while that count holds,
+are to be uploaded ($A7 the bike's, $A9 while the upload runs: $7E:FFC4 its car, $FFC5 its
+step, a few DMAs an NMI), $7E:FFFC frames left to send, $7E:FFFD = $C3 while that count holds,
 $7E:FFE0 = $D7 during the demo, $FFE1 its car, $FFE2 the next demo's place in the order,
 $FFE3 = $5C once that is set up.
 """
@@ -49,21 +50,52 @@ CAR_READERS = [(0x12, 0xE14E), (0x13, 0x8A02)]   # the driver sprite, the tyre s
 HOOK_START = (0x03, 0x81D3, bytes.fromhex("9ccf0d9ccb0d"))      # STZ $0DCF / STZ $0DCB
 CARUP, MUTE, MUTE_KEY = 0x7EFFFB, 0x7EFFFC, 0x7EFFFD
 CARUP_KEY, MUTE_KEY_VALUE = 0xA5, 0xC3
-PIECES_KEY = 0xA6               # CARUP's second step: the turn poses' pieces (the next NMI)
+BIKE_KEY = 0xA7                 # CARUP: the same for the bike taxi (cab_demo.py's last lap)
+BUSY_KEY = 0xA9                 # CARUP while an upload is under way
+UP_CAR, UP_STEP = 0x7EFFC4, 0x7EFFC5    # its car (0-3, or UP_BIKE) and step
+UP_BIKE = 4                     # the upload tables' entry for the bike (after the four taxis')
+# An upload takes several NMIs, UPLOAD_BUDGET bytes at most each: in a race the game's own NMI
+# work comes first, and a whole car (3 KB, then 1.5 KB of pieces) ran past the end of vblank,
+# so its last tiles never reached VRAM (2026-12-01: the CAB DEMO's bike showed Gus's tail
+# lights in its tiles 240-255).
+UPLOAD_BUDGET = 0x300
 MUTE_FRAMES = 8                 # $E0 on 4 of them
 TITLE_SONG = 4
 CAR_TILES, CAR_BYTES, CAR_VRAM = 0xF000, 0x0C00, 0x4A00
 
 
 
-def piece_list(car):
-    """The turn poses' tiles for a taxi: [(source, long address; VRAM word address; bytes)]."""
+def upload_list(car):
+    """A taxi's (or UP_BIKE, the bike's) race looks as DMAs, [(source, long address; VRAM word
+    address; bytes)]: the race tiles (in UPLOAD_BUDGET parts), the jump view's two rows, the
+    turn poses' pieces and the drift's tiles (taxi_gfx.PIECES, DRIFT_TILES)."""
     import taxi_gfx as tg
-    bank = 0x08 + car
-    out = [(bank << 16 | src, 0x4000 + 16 * tile, 32 * n) for src, tile, n in tg.PIECES]
-    drift = tg.DRIFT_TILES + 0x200 * car
+    import bike
+    bank = bike.BANK if car == UP_BIKE else 0x08 + car
+    out = [(bank << 16 | (CAR_TILES + k), CAR_VRAM + k // 2, min(UPLOAD_BUDGET, CAR_BYTES - k))
+           for k in range(0, CAR_BYTES, UPLOAD_BUDGET)]
+    jump = bike.JUMP if car == UP_BIKE else JUMP + 0x180 * car
+    out += [(jump, 0x4000 + 16 * 128, 0xC0), (jump + 0xC0, 0x4000 + 16 * 144, 0xC0)]
+    out += [(bank << 16 | src, 0x4000 + 16 * tile, 32 * n) for src, tile, n in tg.PIECES]
+    drift = tg.DRIFT_TILES + 0x200 * (bike.DRIFT_INDEX if car == UP_BIKE else car)
     out += [(drift + 0x40 * i, 0x4000 + 16 * tile, 64) for i, tile in enumerate(tg.DRIFT_VRAM)]
     return out
+
+
+def upload_steps():
+    """-> [(first DMA, count)]: what each NMI of an upload sends (the same for every car)."""
+    sizes = [n for _, _, n in upload_list(0)]
+    assert all([n for _, _, n in upload_list(c)] == sizes for c in range(UP_BIKE + 1))
+    steps, i = [], 0
+    while i < len(sizes):
+        j, total = i, 0
+        while j < len(sizes) and total + sizes[j] <= UPLOAD_BUDGET:
+            total += sizes[j]
+            j += 1
+        assert j > i
+        steps.append((i, j - i))
+        i = j
+    return steps
 
 def program(sfx_nmi):
     a = []
@@ -96,41 +128,25 @@ def program(sfx_nmi):
           ("LDA", "long", DEMO_CAR), ("PLP",), ("RTL",),
           "gcreal:", ("LDA", "long", 0x000052), ("PLP",), ("RTL",)]
     # --- the NMI (DB = 0, D = 0), before the game sends $46-$49 to the sound driver
+    # An upload: CARUP_KEY (the car GET_CAR says) or BIKE_KEY starts it; each NMI then sends
+    # its step's DMAs (16-bit words by DMA: source address, source bank, VRAM word address,
+    # bytes) until the last.
+    steps = upload_steps()
     a += ["nmi:", ("PHP",), ("SEP", "imm", 0x30),
-          ("LDA", "long", CARUP), ("CMP", "imm", CARUP_KEY), ("BEQ", "car"),
-          ("CMP", "imm", PIECES_KEY), ("BNE", "jnocar"), ("JMP", "abs", "pieces"),
-          "jnocar:", ("JMP", "abs", "nocar"), "car:",
-          ("LDA", "imm", PIECES_KEY), ("STA", "long", CARUP),
-          ("LDA", "imm", 0x00),
+          ("LDA", "long", CARUP), ("CMP", "imm", CARUP_KEY), ("BEQ", "uptaxi"),
+          ("CMP", "imm", BIKE_KEY), ("BEQ", "upbike"),
+          ("CMP", "imm", BUSY_KEY), ("BEQ", "upnext"),
+          ("JMP", "abs", "nocar"),
+          "uptaxi:", ("JSL", "long", "getcar"), ("AND", "imm", 0x03), ("BRA", "upgo"),
+          "upbike:", ("LDA", "imm", UP_BIKE),
+          "upgo:", ("STA", "long", UP_CAR), ("LDA", "imm", 0x00), ("STA", "long", UP_STEP),
           ("STA", "long", 0x7E0000 | sv.CT_OK), ("STA", "long", 0x7E0000 | sv.CTUP),
-          ("LDA", "imm", 0x80), ("STA", "abs", 0x2115),
-          ("LDA", "imm", CAR_VRAM & 0xFF), ("STA", "abs", 0x2116),
-          ("LDA", "imm", CAR_VRAM >> 8), ("STA", "abs", 0x2117),
-          ("LDA", "imm", 0x01), ("STA", "abs", 0x4320), ("LDA", "imm", 0x18), ("STA", "abs", 0x4321),
-          ("LDA", "imm", CAR_TILES & 0xFF), ("STA", "abs", 0x4322),
-          ("LDA", "imm", CAR_TILES >> 8), ("STA", "abs", 0x4323),
-          ("JSL", "long", "getcar"), ("AND", "imm", 0x03), ("PHA",),
-          ("CLC",), ("ADC", "imm", 0x08), ("STA", "abs", 0x4324),
-          ("LDA", "imm", CAR_BYTES & 0xFF), ("STA", "abs", 0x4325),
-          ("LDA", "imm", CAR_BYTES >> 8), ("STA", "abs", 0x4326),
-          ("LDA", "imm", 0x04), ("STA", "abs", 0x420B),
-          # and its jump view: two rows of 6 tiles
-          ("PLA",), ("ASL A",), ("TAX",)]
-    for vram, off in ((0x4000 + 16 * 128, 0), (0x4000 + 16 * 144, 0xC0)):
-        a += [("LDA", "imm", vram & 0xFF), ("STA", "abs", 0x2116),
-              ("LDA", "imm", vram >> 8), ("STA", "abs", 0x2117),
-              ("LDA", "longx", "jump_lo"), ("CLC",), ("ADC", "imm", off), ("STA", "abs", 0x4322),
-              ("LDA", "longx", "jump_hi"), ("ADC", "imm", 0x00), ("STA", "abs", 0x4323),
-              ("LDA", "imm", JUMP >> 16), ("STA", "abs", 0x4324),
-              ("LDA", "imm", 0xC0), ("STA", "abs", 0x4325), ("STZ", "abs", 0x4326),
-              ("LDA", "imm", 0x04), ("STA", "abs", 0x420B)]
-    a += [("JMP", "abs", "nocar")]
-    # the second step: the car bank's small pieces and the drift's tiles (taxi_gfx.PIECES and
-    # DRIFT_TILES), which the turn poses use; a list of DMAs per car (16-bit words: source
-    # address, source bank, VRAM word address, bytes)
-    a += ["pieces:", ("LDA", "imm", 0x00), ("STA", "long", CARUP),
-          ("JSL", "long", "getcar"), ("REP", "imm", 0x30), ("AND", "imm16", 0x0003), ("ASL A",),
-          ("TAX",), ("LDA", "longx", "pstart"), ("TAX",), ("LDY", "imm16", len(piece_list(0))),
+          ("LDA", "imm", BUSY_KEY), ("STA", "long", CARUP),
+          # Y: the step's count; X: its first DMA's place in the tables
+          "upnext:", ("LDA", "long", UP_STEP), ("TAX",), ("LDA", "longx", "up_cnt"), ("TAY",),
+          ("LDA", "long", UP_CAR), ("TAX",), ("LDA", "longx", "up_base"), ("CLC",),
+          ("ADC", "long", UP_STEP), ("ASL A",), ("TAX",),
+          ("REP", "imm", 0x30), ("LDA", "longx", "up_off"), ("TAX",),
           "ploop:", ("SEP", "imm", 0x20), ("LDA", "imm", 0x80), ("STA", "abs", 0x2115),
           ("LDA", "imm", 0x01), ("STA", "abs", 0x4320), ("LDA", "imm", 0x18), ("STA", "abs", 0x4321),
           ("REP", "imm", 0x20),
@@ -140,7 +156,10 @@ def program(sfx_nmi):
           ("LDA", "longx", "p_size"), ("STA", "abs", 0x4325),
           ("SEP", "imm", 0x20), ("LDA", "imm", 0x04), ("STA", "abs", 0x420B), ("REP", "imm", 0x20),
           ("INX",), ("INX",), ("DEY",), ("BNE", "ploop"),
-          ("SEP", "imm", 0x30)]
+          ("SEP", "imm", 0x30),
+          ("LDA", "long", UP_STEP), ("INC A",), ("STA", "long", UP_STEP),
+          ("CMP", "imm", len(steps)), ("BNE", "nocar"),
+          ("LDA", "imm", 0x00), ("STA", "long", CARUP)]
     a += [
           "nocar:", ("LDA", "long", MUTE_KEY), ("CMP", "imm", MUTE_KEY_VALUE), ("BNE", "nomute"),
           ("LDA", "long", MUTE), ("BEQ", "mdone"), ("CMP", "imm", MUTE_FRAMES + 1), ("BCS", "mdone"),
@@ -150,17 +169,18 @@ def program(sfx_nmi):
           ("LDA", "long", MUTE), ("BNE", "nomute"),
           "mdone:", ("LDA", "imm", 0x00), ("STA", "long", MUTE_KEY),
           "nomute:", ("PLP",), ("JML", "long", sfx_nmi)]
-    jumps = [(JUMP & 0xFFFF) + 0x180 * c for c in range(4)]
-    plist = [piece_list(c) for c in range(4)]
+    plist = [upload_list(c) for c in range(UP_BIKE + 1)]
+    n = len(plist[0])
     word = lambda v: v.to_bytes(2, "little")
-    a += ["pstart:", ("db", b"".join(word(2 * len(plist[0]) * c) for c in range(4))),
+    assert 2 * len(steps) * len(plist) <= 256
+    a += ["up_cnt:", ("db", bytes(k for _, k in steps)),
+          "up_base:", ("db", bytes(len(steps) * c for c in range(len(plist)))),
+          "up_off:", ("db", b"".join(word(2 * (n * c + first)) for c in range(len(plist)) for first, _ in steps)),
           "p_src:", ("db", b"".join(word(s & 0xFFFF) for p in plist for s, _, _ in p)),
           "p_bank:", ("db", b"".join(word(s >> 16) for p in plist for s, _, _ in p)),
           "p_vram:", ("db", b"".join(word(v) for p in plist for _, v, _ in p)),
           "p_size:", ("db", b"".join(word(n) for p in plist for _, _, n in p))]
-    a += ["order:", ("db", bytes(ORDER)),
-          "jump_lo:", ("db", b"".join(bytes([j & 0xFF, 0]) for j in jumps)),
-          "jump_hi:", ("db", b"".join(bytes([j >> 8, 0]) for j in jumps))]
+    a += ["order:", ("db", bytes(ORDER))]
     return assemble(a, CODE_ADDR, CODE_BANK)
 
 

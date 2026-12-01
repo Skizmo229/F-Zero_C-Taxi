@@ -30,8 +30,9 @@ PANEL = DATA + 0x1000           # its car-select panel (a BG2 screen, 0x800; sed
 STAT_TILES = DATA + 0x1800      # its panel's own tiles (sedan_stats.py; sedan.STAT_RUNS)
 ARROWS = DATA + 0x1C00          # the car select's page arrows: down, up (2 BG tiles)
 DIM_TILES = DATA + 0x3800       # its dim icon in the car select's list (15 BG tiles; sedan.py)
-GREEN_TILES = DATA + 0x3A00     # the league menu's green and gold letters (sedan.py)
-GREEN_ROWS = DATA + 0x3E00      # the three names' tile numbers with them, green then gold
+GREEN_TILES = DATA + 0x4800     # the league menu's letters: each row's, in each class's colour (sedan.py; 0xC80)
+GREEN_ROWS = DATA + 0x3E00      # the three names' tile numbers, pointing at their rows' letters
+CLASS_TILES = DATA + 0x5800     # the class name's letters in each class's colour (sedan.py; 0x300)
 ORIG3 = DATA + 0x3000           # the game's own fourth-row screen (BG2, 0x800): the four-row
                                 # car select's, put back when the cursor leaves the bike's page
 

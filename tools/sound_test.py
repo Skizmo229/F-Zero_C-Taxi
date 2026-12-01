@@ -34,14 +34,15 @@ How it fits into F-Zero (all found by tracing it in Mesen):
   8x16 letters, two 8x8 sprites each), copied to entries 82-109 every frame.
 """
 
-# (song number, the name shown under SOUND TEST). Songs 10, 11, 14, 15 and 17 are left out:
-# no course plays them any more and their entries point at the new songs (ct_songs.ALIASES).
-# Song 6 is the course-song slot itself. Song 5 is the records screen's music (the title's
-# mode table at $03:807D, entry 4, $03:8272); song 7 is started from race code ($00:B58D)
-# and not identified, so it keeps its number.
-TRACKS = [(1, "RACE START"), (2, "COURSE INTRO"), (3, "YOU LOST"), (4, "CHANGE THE WORLD"),
-          (5, "RECORDS"), (7, "SONG 7"), (8, "ALL I WANT"), (9, "THEM AND US"),
-          (12, "TEN IN 2010"), (13, "WAY DOWN THE LINE"), (16, "INNER LOGIC")]
+# (song number, the name shown under SOUND TEST). Songs 10, 11, 14 and 17 are left out:
+# their entries point at course songs (ct_songs.ALIASES). Song 5 is the game's own results
+# theme (the results screen after each race; the records screen plays Inner Logic, song 4,
+# since 2026-11-30). Song 6 is the course-song slot itself.
+# Song 15 is Change the World, which practice races play when it's picked. Song 7 is
+# started from race code ($00:B58D) and not identified, so it keeps its number.
+TRACKS = [(1, "RACE START"), (2, "COURSE INTRO"), (3, "YOU LOST"), (4, "INNER LOGIC"),
+          (5, "RESULTS"), (7, "SONG 7"), (8, "ALL I WANT"), (9, "THEM AND US"), (12, "TEN IN 2010"),
+          (13, "WAY DOWN THE LINE"), (16, "DON'T PICK IT UP"), (15, "CHANGE THE WORLD")]
 
 TITLE_TRACK = [song for song, _ in TRACKS].index(4)    # the title's theme, picked at title init
 
@@ -63,6 +64,7 @@ BIEBAR_FLAG, BIEBAR_VALUE = 0x7EFFC0, 0xBB   # sedan.py's: Bie-Bar chosen (bieba
 DINITIAL_FLAG, DINITIAL_VALUE = 0x7EFFC2, 0xD1   # sedan.py's: Dinitial chosen (dinitial.py; cleared here)
 SEDAN_TITLE = 0x2D8000                  # sedan.py's title routine (the unlock code)
 PRACTICE_PICK = 0x7EFFF0                # practice_music.PICK, cleared on the title
+CAB_SEL = 0x7EFFC8                      # cab_demo.CABSEL and SAVED, cleared on the title
 VMODE = 0x7E1F88                        # X: 0 menu, 1 no background, 2 big scopes (sound_viz.py)
 OAM_TEXT = 0x02D4                       # OAM buffer entry 53
 HI_D, HI_E, HI_F = 0x040D, 0x040E, 0x040F
@@ -72,13 +74,13 @@ HI_D, HI_E, HI_F = 0x040D, 0x040E, 0x040F
 GLYPHS = {**{c: 356 + i for i, c in enumerate("ABCDEFGH")}, "K": 366, "L": 367,
           **{str(d): 384 + d for d in range(10)}, "M": 394, "N": 395, "O": 396, "P": 397,
           "I": 398, "R": 399, "S": 416, "T": 417, "U": 418, "V": 419, "W": 420, "Y": 421,
-          "'": 424, "?": 425, "!": 426}
+          "'": 427, "?": 425, "!": 426}
 OAM_NAME = 0x0348                       # OAM buffer entries 82-109: two 8x8 sprites a letter
 NAME_CHARS = 18                         # characters, spaces included
 NAME_LETTERS = 14                       # letters drawn (WAY DOWN THE LINE's 14); 110-123 are C-TAXI's
 NAME_BYTES = NAME_LETTERS * 8
-SOUND_TEST_Y = 104                      # its row on the options page (options.py)
-NAME_X, NAME_Y = 84, 122                # under SOUND TEST, lined up with the menu's letters
+SOUND_TEST_Y = 116                      # its row on the options page (options.py; 12 lower since 2026-12-01)
+NAME_X, NAME_Y = 84, 134                # under SOUND TEST, lined up with the menu's letters
 SFX_FRAME = 0x13A000                    # sfx_volume.py's title-frame code
 OPT_EARLY, OPT_LATE = 0x13F000, 0x13F003   # options.py's title-frame code: before the menu's
                                         # input, and after everyone's sprites
@@ -199,6 +201,7 @@ def program():
     a += ["frame:", ("PHP",), ("SEP", "imm", 0x30), ("PHX",), ("PHY",), ("PHB",),
           ("LDA", "imm", 0x00), ("PHA",), ("PLB",),
           ("STA", "long", PRACTICE_PICK),     # practice's song pick: Grand Prix plays the courses' own
+          ("STA", "long", CAB_SEL), ("STA", "long", CAB_SEL + 1),   # cab_demo.py's CAB DEMO choice
           ("JSL", "long", OPT_EARLY),         # the options page (options.py)
           ("LDA", "dp", 0x5A), ("CMP", "imm", 0x02), ("BNE", "offline"),
           ("LDA", "long", OPT_PAGE), ("BNE", "online"),     # (item 2 is OPTIONS on the main page)
@@ -238,7 +241,7 @@ def program():
           "playing:", ("LDA", "long", 0x7E1F84), ("CMP", "imm", 0x02), ("BNE", "noreq"),
           ("LDA", "imm", 0xFE), ("STA", "dp", 0x46), ("BRA", "draw"),
           "noreq:", ("LDA", "long", CMD), ("STA", "dp", 0x46), ("BRA", "draw"),
-          # the title's theme (Change the World) with the menu's background off or the big
+          # the title's theme (Inner Logic) with the menu's background off or the big
           # scopes up: no attract demo, and the scopes ask for captures as for a track
           "title:", ("LDA", "long", VMODE), ("BEQ", "tmenu"),
           ("STZ", "dp", 0xF0), ("STZ", "dp", 0xF1),
@@ -316,6 +319,15 @@ def program():
     return assemble(a, CODE_ADDR, CODE_BANK)
 
 
+def glyph_halves(t):
+    """[(y offset, tile)] for a letter: its top half, and its bottom half 8 lines down. The
+    font has no apostrophe (424 is a double quote, low in its cell), so "'" is tile 427's top
+    half alone: a single small mark (its bottom half is a triangle)."""
+    if t == GLYPHS["'"]:
+        return [(0, t)]
+    return [(0, t), (8, t + 16)]
+
+
 def name_oam(name, x0=NAME_X, y=NAME_Y):
     """A track's name as OAM entries (top and bottom half of each letter; spaces and the rest
     of the page hidden at y = 240)."""
@@ -326,8 +338,8 @@ def name_oam(name, x0=NAME_X, y=NAME_Y):
         if c == " ":
             continue
         t, x = GLYPHS[c], x0 + 8 * i
-        out += bytes([x, y, t & 0xFF, HUD_ATTR & 0xFE | t >> 8])
-        out += bytes([x, y + 8, (t + 16) & 0xFF, HUD_ATTR & 0xFE | (t + 16) >> 8])
+        for dy, tt in glyph_halves(t):
+            out += bytes([x, y + dy, tt & 0xFF, HUD_ATTR & 0xFE | tt >> 8])
     out += bytes([0, 0xF0, 0, 0]) * ((NAME_BYTES - len(out)) // 4)
     return bytes(out) + b"\xff" * (256 - NAME_BYTES)
 

@@ -136,6 +136,7 @@ def build(music=True, gfx=True, log=print):
         assert rom[BANK_BYTE - 2:BANK_BYTE + 1] == b"\xa9\x00\x01"
         rom[BANK_BYTE] = NEW_STREAM // 0x8000   # bank $10
         ct_songs.apply_courses(rom, log=log)
+        ct_songs.apply_records(rom, log=log)
         log(f"music: All I Want (song 8, Mute City I, II, III), {rep['bars']} bars, {rep['bytes']} bytes")
         for r in ct_reps:
             log(f"music: {r['title']} (song {r['song']}, {r['courses']}), bars "
@@ -177,6 +178,8 @@ def build(music=True, gfx=True, log=print):
         grounded.apply(rom, log=log)
         import sedan_stats                  # the sedan handles with the four taxis' average
         sedan_stats.apply(rom, log=log)
+        import cab_demo                     # practice's CAB DEMO (chains the NMI: after the others)
+        cab_demo.apply(rom, log=log)
 
     set_title(rom)
     fix_checksum(rom)

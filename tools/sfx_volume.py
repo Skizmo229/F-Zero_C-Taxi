@@ -164,7 +164,7 @@ MAGIC = 0x7EFFF9                # two bytes: "SV" once the state above is set up
 MAGIC_VALUE = b"SV"             # isn't cleared at power-on: it starts as whatever it holds)
 SAVE = 0x7EFF80
 STEPS = 8
-ROW_Y = 144                     # on the options page (options.py), under SOUND TEST's name
+ROW_Y = 156                     # on the options page (options.py), under SOUND TEST's name (12 lower since 2026-12-01)
 TEXT_ATTR = 0x3C                # the race HUD's font here: OBJ palette 6 (options.py's: the
                                 # menu's greens with a black shadow), priority 3; + 2 lights it
 LABEL_X = 84

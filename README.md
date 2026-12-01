@@ -4,7 +4,9 @@ A quick hack of F-Zero (SNES, US): the Blue Falcon is a taxi (`taxianimation.gif
 course plays one of Crazy Taxi's songs instead of its own theme, as F-Zero's own sound driver
 plays them, on F-Zero's own instruments. Each league's five races play the five songs once
 each: **All I Want** on its Mute City, then **Them and Us**, **Ten in 2010**, **Way Down the
-Line** and **Inner Logic**. The title screen plays **Change the World**.
+Line** and **Don't Pick It Up**. The title screen, the records screen after a league and the
+credits play **Inner Logic** (Crazy Taxi's own credits song), and **Change the World**
+plays in practice races when it's picked.
 
 - Play: open `out/F-Zero C-Taxi.sfc` in Mesen (or any SNES emulator).
 - Share: `out/F-Zero C-Taxi.ips` patches an untouched `F-ZERO (U) [!]` ROM (512 KB, no header,
@@ -99,8 +101,8 @@ tiles, so nothing needs putting back. Details in `tools/sound_viz.py`.
 While a track plays, the F-ZERO logo makes way for **five live oscilloscopes**, one per music
 voice: bass (pink), guitar root (mint), guitar fifth (light green), lead (white), drums
 (green), each 64x16 and redrawn 20 times a second (`out/sound_test_scopes.png`; with the
-background on and off: `out/sound_test_bg.png`). The title's own theme (Change the World,
-which plays from power-on) shows on them too once X has turned the background off or brought
+background on and off: `out/sound_test_bg.png`). The title's own theme (Inner Logic, which
+plays from power-on) shows on them too once X has turned the background off or brought
 up the big scopes; on the plain menu it keeps the logo. SOUND TEST starts on 04, the title's
 theme, so the name matches what plays, and while X's views are up the attract demo doesn't
 start. They are the
@@ -120,20 +122,24 @@ course song mid-stream works, and the car select and a race afterwards are untou
 | 01 | 1 | RACE START | jingle as a race's screen comes up |
 | 02 | 2 | COURSE INTRO | jingle on the course's title card |
 | 03 | 3 | YOU LOST | jingle when a race is lost |
-| 04 | 4 | CHANGE THE WORLD | the title screen (it replaces the title theme) |
-| 05 | 5 | RECORDS | the records screen's music |
-| 06 | 7 | SONG 7 | started from race code ($00:B58D); not identified |
+| 04 | 4 | INNER LOGIC | the title screen, the records screen (after a league) and the Expert credits |
+| 05 | 5 | RESULTS | the game's own results theme (no screen plays it since 2026-12-01) |
+| 06 | 7 | SONG 7 | the results after each race (since 2026-12-01); also started from race code ($00:B58D) |
 | 07 | 8 | ALL I WANT | Mute City I, II, III |
 | 08 | 9 | THEM AND US | Big Blue, Red Canyon I, II |
 | 09 | 12 | TEN IN 2010 | Sand Ocean, Port Town I, II |
 | 10 | 13 | WAY DOWN THE LINE | Death Wind I, II, White Land I |
-| 11 | 16 | INNER LOGIC | Silence, Fire Field, White Land II |
+| 11 | 16 | DON'T PICK IT UP | Silence, Fire Field, White Land II |
+| 12 | 15 | CHANGE THE WORLD | practice races, when it's picked |
+
+The HUD font has no apostrophe (its tile 424 is a double quote), so the apostrophe is tile
+427's top half alone, a single small mark (`glyph_halves`).
 
 Songs 8-17 are the course songs: the game uploads the number to sound RAM ($07FE) and plays
 "song 6", and the sound test does the same, through the game's own upload code. Song 6 is that
-slot itself, and 10, 11, 14, 15 and 17 are left out: no course plays them now, and their
-song-table entries point at the new songs. Details in `tools/sound_test.py`. Checked in
-Mesen: every track reaches the driver as its song, left wraps from 01 to 11, idling on the
+slot itself, and 10, 11, 14 and 17 are left out: their song-table entries point at the
+course songs. Details in `tools/sound_test.py`. Checked in
+Mesen: every track reaches the driver as its song, left wraps from 01 to the last, idling on the
 line doesn't start the attract demo, a Grand Prix started afterwards plays as before, and the
 names and the background switch leave nothing behind on the car select or the attract demo.
 The big scopes: the game keeps its frame rate (174 game frames in 180, as with the small
@@ -152,7 +158,8 @@ On the options page, SFX VOLUME is under SOUND TEST. It has a slider of eight st
   the race's effects). The music isn't touched.
 - **How long it lasts:** until the next power-on or reset.
 
-The options page's rows: SOUND TEST 104, the track's name 122, SFX VOLUME 144, ENGINE 166.
+The options page's rows: SOUND TEST 116, the track's name 134, SFX VOLUME 156, ENGINE 178 (each 12
+lower since 2026-12-01, as the main menu's GRAND PRIX 116, PRACTICE 140 and OPTIONS 164).
 (Before the options page, all of it shared the main menu and its rows were squeezed.)
 
 `tools/sfx_volume.py` has the details:
@@ -186,18 +193,18 @@ Not checked by ear.
 ## Practice mode's song pick
 
 On practice's COURSE SELECT screen, left and right pick the song the race plays: any of the
-six, starting from the course's own. Its name shows under the course's, in the screen's
-blue, and it plays there as a preview (the screen was silent). The pick stays while the
-course changes and for the next practice races. The title screen clears it, so Grand Prix
+five course songs or Change the World, starting from the course's own. Its name shows under
+the course's, in the screen's blue, and it plays there as a preview (the screen was silent).
+The pick stays while the course changes and for the next practice races. The title screen clears it, so Grand Prix
 always plays the courses' own songs. `tools/practice_music.py` (code at $13:9000, names at
 $13:9400) has the details:
 - **Screen:** a hook in COURSE SELECT's frame ($00:8B1D) reads left and right, draws the name
   in OAM entries 65-92, and starts the preview as the sound test does.
 - **Race:** a hook where a race picks its song ($00:F7E1, the course table $03:9E68) returns
   the pick's upload stream instead of the course's.
-- **Change the World in races:** it plays as song 15, which no course uses
-  (`ct_songs.ALIASES`), because the driver handles sound effects differently while song 4
-  plays.
+- **Change the World:** it's song 15, which no course uses, so practice is the only place it
+  plays. Inner Logic isn't in the list: it's song 4, and the driver handles sound effects
+  differently while song 4 plays.
 - **State:** kept at $7E:FFF0-$7E:FFF3. A first try at $7E:1F8C sat in the stack's reach and
   got overwritten.
 
@@ -210,13 +217,51 @@ Checked in Mesen:
 Not checked: coming back to COURSE SELECT after a finished practice race (the preview should
 restart then).
 
+## Practice mode's CAB DEMO
+
+Practice's COURSE SELECT has an eighth entry after the seven courses (down past the last, or
+up from the first): **8. CAB DEMO**. It races Big Blue for the game's 5 laps with no rival,
+with the traffic sedans on (practice normally has none), and the vehicle changes at each lap
+line: lap 1 Axel, lap 2 B.D. Joe, lap 3 Gena, lap 4 Gus, lap 5 the bike taxi. Each has its
+own tiles, colours, driver and handling. Until 2026-12-01 it was 4 laps of the taxis alone.
+The time isn't saved as a Big Blue record. `tools/cab_demo.py` (code at $3E:8000) has the
+details:
+- **The list:** COURSE SELECT's step code ($00:8B4B down, $8B57 up) goes through CAB DEMO;
+  the game sees Big Blue ($53 = 1), and the name sprites read 8. CAB DEMO. On it, the car
+  is Axel's and the rival none (`$57` = 0); stepping off puts back what was picked.
+- **The race:** the NMI keeps 3 traffic cars allowed (`$1060`, Grand Prix's number) and sets
+  the car `$52` from the lap counter (`$0D40`), with attract_demo.py's upload for the tiles
+  and the cab's colours in sprite palette 4. The car numbers aren't in the car select's
+  order: B.D. Joe is 2 and Gena 1.
+- **The bike on lap 5:** as a bike race starts, `$52` = 0 with the bike's flag and the hue
+  routine's flag set. Then sedan.py's NMI keeps its colours, and its views, drift tiles and
+  handling follow the flag. attract_demo.py's upload got a fifth entry for it: the race tiles
+  and turn pieces from bank $20, the jump view from `$23:8200`, its drift tiles.
+- **The upload is spread over 7 frames** (at most 768 bytes each; `attract_demo.upload_steps`).
+  It used to be two: 3 KB of race tiles plus the jump view, then 1.5 KB of pieces. In a race
+  the game's own NMI work comes first, and those overran vblank, so the end of each never
+  reached VRAM. The bike showed the last cab's tiles 240-255 (Gus's tail lights) on its
+  turns, and two drift tiles stayed Gus's (the user's report, 2026-12-01). Checked in Mesen:
+  on the bike's lap every DMA's tiles in VRAM match the bike's banks, and its turns look as
+  designed.
+- **The laps** are the game's own 5. Before, the finish ($00:99F8) and FINAL LAP ($00:C199)
+  were hooked to make it 4, and the results hid lap 5's row. The record routine ($02:C3CD)
+  returns at once.
+
+Checked in Mesen for the 4-lap version (lap counter set by hand on the opening straight,
+nobody steering): the entry and its name, Big Blue's map and song, no rival, a traffic sedan
+ahead, each cab in turn with its colours (its tiles in VRAM match its bank), the finish, the
+results, no change to the save, and the pick back after stepping off. The 5-lap version with
+the bike is built but not checked in Mesen yet (the user is testing it). Not checked: a real
+drive (the traffic, the handling changing mid-race, the lap times).
+
 ## The music
 
 Every course plays one of Crazy Taxi's songs (the original game's licensed songs), arranged
 from fan MIDIs for the five voices a course song gets (the engine and sound effects keep
 5-7). Each league's five races play the five songs once each:
 
-| League | All I Want | Them and Us | Ten in 2010 | Way Down the Line | Inner Logic |
+| League | All I Want | Them and Us | Ten in 2010 | Way Down the Line | Don't Pick It Up |
 |---|---|---|---|---|---|
 | Knight | Mute City I | Big Blue | Sand Ocean | Death Wind I | Silence |
 | Queen | Mute City II | Red Canyon I | Port Town I | White Land I | White Land II |
@@ -228,35 +273,53 @@ from fan MIDIs for the five voices a course song gets (the engine and sound effe
 | Them and Us (Bad Religion) | 9 | from MIDIfind (`MIDI/`) | 109 bars, 2:50 | 154 |
 | Ten in 2010 (Bad Religion) | 12 | credited "1997 Mt-Ita" (`MIDI/`) | bars 3-120, 1:49 | 259, written in double time |
 | Way Down the Line (The Offspring) | 13 | gerth's, VGMusic (`MIDI/`) | bars 14-108, 2:12 | 173 |
-| Inner Logic (Bad Religion) | 16 | Fred the Necromancer's, VGMusic (`MIDI/`) | bars 3-120, 3:10 | 149 |
-| Change the World (The Offspring), the title screen | 4 | Denis Zalevsky's (`MIDI/`) | bars 2-186, 4:37 | 151, 166 from bar 34, 149 from 117, 166 from 150 |
+| Don't Pick It Up (The Offspring) | 16 | gerth's, VGMusic (`MIDI/`) | bars 2-77, 1:44 | 176 |
+| Inner Logic (Bad Religion): the title, records and credits | 4 | Fred the Necromancer's, VGMusic (`MIDI/`) | bars 3-120, 3:10 | 149 |
+| Change the World (The Offspring): practice races, picked | 15 | Denis Zalevsky's (`MIDI/`) | bars 2-117 and 150-186, 3:46 | 151, 166 from bar 34 |
 
 Every song plays whole (Way Down the Line without its slow intro, Ten in 2010 without its two
-silent bars, Inner Logic without the guitar's two-bar intro before the band comes in) and loops
+silent bars, Inner Logic without the guitar's two-bar intro before the band comes in, Don't
+Pick It Up without its last two bars, the final chords slowing to 143 and 90 BPM) and loops
 back to its start. Which course plays which song is the game's own table at ROM $03:9E68, one
 byte per course (how a league and course become its index is in `songs/CANDIDATES.md`).
 `tools/ct_songs.py` rewrites it. The game's own course themes are gone, to make room.
 
-Change the World replaces the title theme as song 4, so the title screen (and every other
-place the game starts song 4) plays it with no code change. Its data starts at the old theme's
-address ($3CC0, which the song table already points at) and spills into the shared pool; about
-1.3 KB of sound RAM is still free. It stays song 4 on purpose: the driver handles sound effects
-differently while songs 0, 4 or 5 play (the menus' songs, $1613). Its drums differ from the other
-songs'. The intro's tom groove (bars 2-32 and 118-148) is written from the record (the user's
+**The title, records and credits (since 2026-11-30).** Inner Logic replaces the title theme
+as song 4, so the title screen and the Expert credits (the places the game starts song 4,
+found by watching the driver's song number in Mesen through a forced race finish and both
+endings) play it with no code change. The records screen (after a league; the title's RECORDS
+item is the sound test now) started song 5, the game's own results theme. Its setup's
+`LDA #$05 / STA $46` at `$03:8274` now asks for 4 (`ct_songs.apply_records`). The results
+screen after every race asks for song 5 every frame too (`$00:CC41`). Since 2026-12-01 it asks
+for song 7, the sound test's SONG 7 (number 06), at the user's request. Checked in Mesen
+through a race's finish: the driver plays song 7 on the results, with no engine or effect
+voices.
+Inner Logic's data starts at the old title theme's address ($3CC0, which the song table
+already points at) and spills into the pool. It stays song 4 on purpose: the driver handles sound effects differently while songs 0, 4 or 5 play
+(the menus' songs, $1613). It is the first song after power-on, so it starts with echo off for
+a beat (`quiet_echo`, below). The Master ending's flyover plays no music (song 0), as in the
+original. Song 7 (1,086 bytes at $1FFA; the results' song now) is untouched. 440 bytes of sound RAM are
+still free.
+
+**Change the World** was the title's song until then. It's song 15 now, which no course plays,
+so it plays only in practice races, when it's picked. To make room for Don't Pick It Up
+next to the results theme, it leaves out bars 118-149 (the intro's groove and riff again, at
+150 BPM): the bar-117 chorus goes straight on to bar 150, and a pass is 3:46, not 4:37. Its
+drums differ from the other songs'. The intro's tom groove (bars 2-32) is written from the record (the user's
 copy of Crazy Taxi's main-menu music), not the MIDI: kick on the beats, toms stepping down on
 the off-beats (high-mid-floor, then mid-floor; `groove` in its entry), its toms pitched like
 the record's (about 178, 122 and 104 Hz; see the drums row below). The higher toms win over a kick on the
 same beat. The drum voice is left out of the echo (`echo_voices`): in the drums-only intro its
-80 ms repeat doubled every hit. It is also the first song after power-on, when the 10 KB
-echo buffer at $D000 still holds whatever sound RAM powered up with. The old title theme
-turned echo on at volume 0, which cleared that out silently; with the course songs' echo
-volume ($28) it came out as a loud pop on the first beat (checked in a Mesen power-on
-recording). So the song starts with echo volume 0 and turns it up one beat in (`quiet_echo`). The title waits about 20 s
-before its attract demo, and the song opens with eight bars of drums alone (about 12 s), so
-the title mostly plays that intro; the whole song is on the sound test. Song 7 (unidentified,
-1,086 bytes at $1FFA) is untouched.
+80 ms repeat doubled every hit.
 
-The voices, the same in all six songs:
+**The pop at power-on.** The title's song is the first after power-on, when the 10 KB echo
+buffer at $D000 still holds whatever sound RAM powered up with. The old title theme turned
+echo on at volume 0, which cleared that out silently; with the course songs' echo volume ($28)
+it came out as a loud pop on the first beat (found with Change the World as the title song, in
+a Mesen power-on recording). So the title's song starts with echo volume 0 and turns it up one
+beat in (`quiet_echo`).
+
+The voices, the same in all seven songs:
 
 | Voice | Part | F-Zero instrument |
 |---|---|---|
@@ -285,6 +348,12 @@ The voices, the same in all six songs:
   plays only where the kit track has nothing.
 - **Inner Logic:** the MIDI has no instrument names or programs. The guitar voices play the
   chord tracks (2 and 6) where they play and the single-note riff (track 3) elsewhere.
+- **Don't Pick It Up** (since 2026-11-30, in Inner Logic's place on the courses; picked by the
+  user from fast Offspring and Bad Religion songs with complete MIDIs in the music project's
+  library: Crazy Taxi 2's Walla Walla has only instrumental MIDIs, and Crazy Taxi 3's Bad
+  Religion songs none). Guit2's chords throughout; the vocal an octave down, with Voc2 and
+  Guit1's intro line (its arpeggios and octave line, bars 2-16) in its gaps. It's 1,214 bytes,
+  the smallest song: its sections repeat bar for bar.
 
 **No wind on Death Wind.** The sound driver plays Death Wind's wind on voices 3 and 4 whenever
 song 17 plays (code at $0A40: `cmp $04,#$11`); the original Death Wind music used only voices
@@ -292,15 +361,20 @@ song 17 plays (code at $0A40: `cmp $04,#$11`); the original Death Wind music use
 has no wind any more. Pointing the Death Wind courses back at song 17 would bring the wind
 back, and the wind would take the vocal and drums.
 
-Not by ear yet: the mix (`MIX` in `tools/aiw_song.py`, shared by all six songs, set from the
-samples' levels), the vocals' octave, Inner Logic's guitar parts.
+Not by ear yet: the mix (`MIX` in `tools/aiw_song.py`, shared by all seven songs, set from the
+samples' levels), the vocals' octave, Inner Logic's guitar parts, Don't Pick It Up as a whole.
 
 Checked:
-- `tools/verify_songs.py` plays all six songs from the built ROM's sound RAM through the
+- `tools/verify_songs.py` plays all seven songs from the built ROM's sound RAM through the
   music project's N-SPC interpreter. Each matches its arrangement note for note (time, note,
-  instrument), over the first pass and once more round the loop. It also checks that every
-  song number 8-17 points at one of the five songs, and that the course table gives each
+  instrument), over the first pass and once more round the loop. It also checks that song 5
+  and every song number 8-17 point at the right song, and that the course table gives each
   league each song once.
+- In Mesen (2026-11-30): the sound test's names (04 INNER LOGIC, 05 RESULTS, 11 DON'T PICK IT
+  UP, 12 CHANGE THE WORLD, and right from 12 wraps to 01), and practice's pick stepping to
+  CHANGE THE WORLD. Watching the driver's song number: the results screen after a race plays
+  song 5 (the game's theme), and the records screen after the (forced) Master ending plays
+  song 4. Not yet: the new songs heard in a race.
 - In Mesen, a race on each of the 15 courses (Grand Prix, with the league and course bytes
   set as the course setup starts) plays the song the table says, with $07FE right at race
   start. Every key-on of the song while it plays is the right sample and note, in order,
@@ -320,11 +394,12 @@ How it's put in: F-Zero uploads the whole sound RAM once at boot from one stream
 | $2974-$3BF9 | 4,742 | songs 9-11 (Big Blue, Sand Ocean, Silence) |
 | $A22D-$C90C | 9,952 | songs 12-17 (Port Town, Red Canyon, White Land I, II, Fire Field, Death Wind) |
 | $C90D-$CFFF, $3E66-$3FFF | 2,189 | unused by the game |
+| $3CC0-$3E65 | 422 | song 4 (the title theme) |
 
-The five songs take 13,865 of those 18,223 bytes, and 4,358 are left. Repeated bars and phrases
-are subroutines. The new songs' playlists sit where songs 9, 12, 13 and 16 already pointed,
-and the song table's entries for 10, 11, 14, 15 and 17, which no course plays now, point at
-12, 16, 13, 16 and 13. So no entry points at overwritten data.
+The seven songs fill all but 440 of those 18,645 bytes. Repeated bars and phrases are
+subroutines. The new songs' playlists sit where songs 4, 9, 12, 13, 15 and 16 already pointed,
+and the song table's entries for 10, 11, 14 and 17, which no course plays now, point at 12,
+16, 13 and 13. So no entry points at overwritten data.
 
 $F800-$FFBF, above the echo buffer, looks free but isn't: the driver writes the engine's sound
 there all the time.
@@ -544,8 +619,9 @@ lights on). By the names in the game's car records, in driver order: `cadillac` 
 
 **C-TAXI** (`c-taxi.png`) sits under F-ZERO, in yellow (a pale yellow to orange gradient top
 to bottom, as F-ZERO's pink runs to purple, with a dark outline like F-ZERO's). It fills the
-24 lines between the logo and GRAND PRIX: 111 x 24 pixels, drawn 1.3x wider than the PNG
-(squeezed to that height at its own proportions, the T, A, X and I run together). It's 14
+24 lines between the logo and GRAND PRIX: 100 x 24 pixels, drawn 1.3x wider than the PNG
+(squeezed to that height at its own proportions, the T, A, X and I run together), with the
+dash half as long as the PNG's (its middle columns cut out, `DASH_CUT`). It's up to 14
 16x16 sprites (OAM entries 110-123) in sprite palette 3, which the title leaves empty, using
 the player car's sprite tiles (from 160), which the title doesn't use and every race start
 uploads again. The attract demo doesn't: it used the tiles boot left there, so its taxi
@@ -591,7 +667,12 @@ stats" below).
   in the save (a byte the game never used, with its complement to tell it from a new save's
   garbage), so this lasts.
 - **Or, on the title menu, press L R L R L R.** The menu's confirm sound answers. This lasts
-  until power-off and doesn't touch the save.
+  until power-off and doesn't touch the save. Since 2026-12-01 the cheat also unlocks the
+  MASTER class in every league. The league menu's class row normally ends at EXPERT unless
+  the game's own unlock has the league's bits (`$7F:49FA`, masked by `$03:9C0D` + league).
+  The code that sets the row's last class (`$03:87E7`) now jumps to `sedan.py`'s `classmax`,
+  which allows MASTER with the cheat too. Checked in Mesen with the game's unlock forced
+  off: Down on the class row stops at EXPERT without the cheat and reaches MASTER with it.
 
 **Where it shows:** once unlocked, the car select's second page (four cars a page: Down from
 Gus) has the bike taxi, Bie-Bar, Dinitial and the sedan, in that order (the sedan is always the last
@@ -773,18 +854,35 @@ the league in `$90`) in the sedan's save byte (`$70:0200`, with its complement),
 leagues can be won over separate sessions. Checked in Mesen: a forced ending in each league
 sets its bit; a save with two leagues has no second page, with all three the bike.
 
-**The league menu shows the leagues won:** gold for one won on Master (the sedan's bits),
-green for one won in any other class (the bike's), bright when it's the chosen league and
-dim otherwise; the rest keep the game's own colours (`out/league_menu_colours.png`). The game colours
-the names by their map words' high bytes (palette 2 for the chosen league, 3 for the others)
-and writes only those as the cursor moves, so the car select's setup points a won league's
-letters (its map words' low bytes; the menu is in the frame's map, screen 1, rows 11, 13 and
-15) at green or gold copies of the font: the 11 letters the names use, made at build time
-from the game's font in ROM (`$77A60`, 3 bits a pixel), with colours 1-4 moved to 8-11
-(green) or 12-15 (gold), in tiles `$E0`-`$F5` (blank in the car select's tiles and in none
-of its maps; under `$100`, since the high byte holds a tile number's top bits) and palettes
-2 and 3's colours 8-15. Checked in Mesen: none won; Queen alone; all three (with the bike
-and with the sedan chosen); Knight on Master with Queen won; Master bits alone.
+**The league menu shows the leagues won,** each in the colour of the hardest class it was won
+in: **green** Beginner, **blue** Standard, **red** Expert, **gold** Master (since 2026-12-01;
+before that, gold for Master and green for the rest). A name is bright when it's the chosen
+league and dim otherwise; a league not won keeps the game's own colours (`out/league_menu_colours.png`). The class comes from
+the unlock bits: the sedan's for Master, Dinitial's for Expert, Bie-Bar's for Standard, the
+bike's for any win. The game colours the names by their map words' high bytes (palette 2 for
+the chosen league, 3 for the others) and writes only those as the cursor moves. So the car
+select's setup points a won league's letters (its map words' low bytes; the menu is in the
+frame's map, screen 1, rows 11, 13 and 15) at copies of the font in its class's colour. Each
+row has tiles of its own, `$E0`-`$F8`: Knight's 10 letters, Queen's 7, King's 8. These tiles
+are in none of the car select's maps, and they're under `$100`, since the high byte holds a
+tile number's top bits. Four colours of all 11 letters wouldn't fit there. The setup uploads
+each row's letters in its colour from `$23:C800`, made at build time from the game's font
+(`$77A60`, 3 bits a pixel). The font's black and highlight stay the game's own colours 1 and 2,
+and its two body shades go to colours 8 + 2 × class and the one after, in palettes 2 and 3.
+Checked in Mesen: Knight Master, Queen Expert, King Standard; Knight Beginner, Queen Standard,
+King not won; each with the cursor on every league.
+
+**The CLASS name under the leagues is in its class's colour too,** as the colours' key:
+BEGINNER green, STANDARD blue, EXPERT red, MASTER gold, dim until the cursor is on the class
+row (`out/league_class_colours.png`). The game queues the class's 8 map words (ROM `$03:8A09`
++ 16 × class) for its NMI's VRAM queue (`$0420`, 8 bytes an entry; `$9F` the count) when the
+class changes (`$03:89C4`, the class in `$5A`). That table's tile numbers now point at six
+tiles of the class's own (`$F9`-`$FD` and `$DC`, a filler tile after the font's Z; each class
+name has at most six different letters). The hook queues the class's letters in its colour
+(`$23:D800`, six tiles a class) into them in the same NMI. The car select's setup puts
+BEGINNER's there, the class the menu opens on, and sets the four colours on any save.
+Checked in Mesen: all four classes, on a save with wins and on a blank one; the colour stays
+as the menu fades into the race.
 
 **Where it shows:** the car select has four cars a page. The first page is the game's own
 four taxis; a ▼ under the list says there's more, and Down from Gus goes to the second page
@@ -864,8 +962,7 @@ the four taxis and a lower top speed.
 Expert or Master; or unlock the sedan, which brings it too). The ending's first step
 (`$03:9B9F`, where the bike's league bits are set) also sets the league's bit in a save byte
 of its own (`$70:0202`, with its complement at `$0203`) when the class (`$57`) isn't
-Beginner; a league's Master bit counts too. The league menu's colours stay as they were
-(green for any win, gold for Master): Standard wins aren't shown.
+Beginner; a league's Master bit counts too. The league menu shows a Standard win in blue.
 
 **Where it shows:** second on the car select's second page, after the bike and before
 Dinitial and the sedan (Standard wins come with the bike's). Its panel: BIE-BAR in pink over 3800 PS,
@@ -928,7 +1025,7 @@ car: it swings wide and slides through the corners, and it's slow on the straigh
 **Unlocking it:** win all three leagues on Expert or Master (or unlock the sedan). The
 ending's first step also sets the league's bit in a save byte of its own (`$70:0204`, with its
 complement at `$0205`) when the class is Expert or harder (`$57` = 2); a league's Master bit
-counts too.
+counts too. The league menu shows an Expert win in red.
 
 **Where it shows:** third on the car select's second page, before the sedan, with the bike and
 Bie-Bar above it. Its panel: DINITIAL over 2800 PS, 445 km/h, 950 kg (the weight's first
@@ -993,13 +1090,13 @@ pixels below the taxi's bottom edge, and the count of blank lines before it (43)
 ## Files
 
 - `tools/build.py`: builds the ROM and the patch.
-- `tools/nspc_song.py`: the N-SPC encoder the five songs share (bars, subroutines, sections,
+- `tools/nspc_song.py`: the N-SPC encoder the songs share (bars, subroutines, sections,
   placement in sound RAM).
 - `tools/aiw_song.py`: All I Want's arrangement (where the ROM's sound data is, in its
   docstring).
-- `tools/ct_songs.py`: the other four songs' arrangements, where they go in sound RAM, and the
+- `tools/ct_songs.py`: the other six songs' arrangements, where they go in sound RAM, and the
   course -> song table.
-- `tools/verify_songs.py`: plays all five songs from the built ROM's sound RAM through the
+- `tools/verify_songs.py`: plays all seven songs from the built ROM's sound RAM through the
   music project's N-SPC interpreter and compares each with its arrangement, note for note
   (`--fresh` builds the blocks instead). `tools/verify_song.py` is the older All I Want-only
   check.

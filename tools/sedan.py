@@ -255,6 +255,12 @@ HOOK_YESNO = (0x03, 0x887B, bytes.fromhex("a55a0aaa"))             # LDA $5A; AS
 HOOK_MASTER = (0x03, 0x9BA8, bytes.fromhex("ad3d0ff0034cb29c"))   # LDA $0F3D; BEQ $9BB0; JMP $9CB2
 # a league won, any class: the ending's first step, before it splits on the class ($57)
 HOOK_CLEARED = (0x03, 0x9B9F, bytes.fromhex("a557c902"))           # LDA $57; CMP #$02
+# The league menu's class row: its last class ($00: 2 EXPERT, or 3 MASTER when the league's
+# bits ($03:9C0D + league $90) are all set in $7F:49FA, the game's Master unlock). The cheat
+# (L R L R L R on the title) unlocks MASTER in every league too (2026-12-01, the user's
+# request), for the session like the sedan.
+HOOK_CLASS_MAX = (0x03, 0x87E7, bytes.fromhex("a002a690affa497f3f0d9c03df0d9c03d001c88400"))
+                                 # LDY #2; LDX $90; LDA $7F:49FA; AND/CMP $03:9C0D,x; BNE; INY; STY $00
 VIEW_BANK_HOOK = 0xF2EE          # bank $00: taxi_gfx's JSL to the view-bank routine
 ROWS = [0, 2, 1, 3] + [0] * 4   # list row -> $52 (the second page's cars: Axel's car underneath)
 # The car select has four cars a page (the game's own 40-pixel pitch). The first page is the
@@ -344,23 +350,38 @@ AXEL_MENU_PAL = 0x0EE180        # ROM $76180 (taxi_gfx.MENU_PALETTE): BG palette
 DINITIAL_DIM_TILE0, DINITIAL_DIM_VRAM, DINITIAL_DIM_PAL = 0x1D0, 0x4D00, 5
 PAL5_MENU = 0x0EE1A0
 # The league menu (the car select's next step, in the frame's map: screen 1, the names in rows
-# 11, 13 and 15 from column 16) shows a league won on Master (the sedan's bits) in gold, and
-# one won in any other class (the bike's bits, CLEARED) in green. The game picks a name's
-# colour by its words' high bytes (palette 2 the chosen league, 3 the others), writing only
-# those; so a won league's letters point at green or gold copies of the font (tiles
-# GREEN_TILE0.., blank in the car select's tiles and in none of its maps; under $100, as the
-# high byte holds the tile's top bits), in colours 8-11 (green) or 12-15 (gold) of palettes 2
-# and 3.
+# 11, 13 and 15 from column 16) shows each league won in the colour of the hardest class it
+# was won in: Beginner green, Standard blue, Expert red, Master gold (2026-12-01, at the
+# user's request; it had been gold for Master and green for the rest). The game picks a
+# name's colour by its words' high bytes (palette 2 the chosen league, 3 the others), writing
+# only those; so a won league's letters point at coloured copies of the font. Each row has
+# tiles of its own (from LEAGUE_TILE0, its letters in order: 25 for the three; in none of
+# the car select's maps, and under $100, as the high byte holds a tile's top bits), and the
+# car select's setup uploads them in the row's class's colour. Four colours of every letter
+# wouldn't fit there (44 tiles). The font's colours 1 (black) and 2 (the highlight) stay the
+# game's own; its 3 and 4 (the letters' body, light and dark) go to 8 + 2 * class and the one
+# after, in palettes 2 and 3.
 LEAGUE_ROWS, LEAGUE_COL, LEAGUE_LEN = (11, 13, 15), 16, 13
-GREEN_TILE0 = 0xE0
-FONT = 0x77A60                  # ROM: the font's C-Z, 3 bits a pixel (24 bytes a tile: BG $C4-$DB)
-FONT_A = 0x77868                # its A (BG $AF)
-# the font's colours 2-4 (light to dark) as each copy's, SNES 0-31: palette 2 the chosen league,
-# palette 3 the others
-LEAGUE_COLOURS = {8: ([(26, 31, 26), (15, 31, 18), (9, 26, 6)],       # green (the box's)
-                      [(14, 21, 14), (11, 18, 11), (8, 15, 8)]),
-                  12: ([(31, 31, 22), (31, 25, 6), (22, 15, 2)],      # gold
-                       [(20, 18, 11), (17, 14, 6), (13, 10, 3)])}
+LEAGUE_TILE0, LEAGUE_TILE_END = 0xE0, 0xF9     # $E0-$F8, then the class's (the class names use the free letters below)
+FONT_A = 0x77868                # ROM: the font, 3 bits a pixel, 24 bytes a tile: BG $AF (A) on, by tile number
+# each class's two shades (the font's 3 and 4), SNES 0-31: palette 2 (the chosen league),
+# palette 3 (the others)
+CLASS_COLOURS = [([(15, 31, 18), (9, 26, 6)], [(11, 18, 11), (8, 15, 8)]),     # Beginner: green (the box's)
+                 ([(10, 18, 31), (5, 10, 28)], [(9, 12, 20), (6, 8, 16)]),     # Standard: blue
+                 ([(31, 11, 9), (25, 4, 4)], [(20, 10, 9), (16, 6, 6)]),       # Expert: red
+                 ([(31, 25, 6), (22, 15, 2)], [(17, 14, 6), (13, 10, 3)])]     # Master: gold
+# The class under the leagues (BEGINNER, STANDARD, EXPERT, MASTER) shows in its own colour
+# too, as the colours' key (2026-12-01, the user's request). When the class changes, the game
+# ($03:89C4, the class in $5A) queues the class's 8 map words (ROM CLASS_TABLE + 16 * class:
+# tile numbers, palette 2) for its NMI's VRAM queue ($0420, 8 bytes an entry: VRAM address,
+# source, its bank, size; $9F the count). The table's tile numbers now point at six tiles of
+# the class's own (CLASS_SLOTS, its letters in order of first use), and the hook queues the
+# class's letters in its colour into them as well. The car select's setup puts BEGINNER's
+# there, the class the menu opens on.
+CLASS_TABLE = 0x038A09
+CLASS_SLOTS = (0xF9, 0xFA, 0xFB, 0xFC, 0xFD, 0xDC)     # free like the leagues' ($DC: filler after the font's Z)
+CLASS_MAP = 0x400 + 21 * 32 + 16                        # the class's map words in VRAM (8)
+HOOK_CLASS = (0x03, 0x89C4, bytes.fromhex("08e230a55a"))   # PHP; SEP #$30; LDA $5A
 DIM_FIXED = {9: (36, 32, 36), 10: (62, 70, 88), 11: (112, 118, 132), 12: (190, 196, 206)}
 DIM_MAP = {1: 9, 2: 12, 3: 13, 4: 13, 5: 14, 6: 14, 8: 15, 7: 15, 9: 10, 10: 11, 11: 12, 12: 12,
            13: 10, 14: 10, 15: 15}
@@ -484,38 +505,73 @@ def bike_dim():
     return _bike_dim
 
 
-def green_font(rom=None):
-    """-> (the league names' letters as green tiles (4bpp: colours 1-4 -> 8-11) then gold
-    ones (-> 12-15), the names' tile numbers (LEAGUE_LEN bytes a league, the letters pointing
-    at the green tiles; then the three again, at the gold))."""
-    global _green
+def league_font(rom=None):
+    """-> (each row's letters in each class's colour (4bpp; row after row, and in a row class
+    after class), the three names' tile numbers (LEAGUE_LEN bytes a row, its letters pointing
+    at its own tiles), each row's (first tile, letter count))."""
+    global _league
     if rom is not None:
         bg1 = decode_map(rom, 0x7B2B0)
         rows = [[bg1[1024 + r * 32 + LEAGUE_COL + c] & 0x3FF for c in range(LEAGUE_LEN)]
                 for r in LEAGUE_ROWS]
-        letters = sorted({t for row in rows for t in row if t != 0xFF})
-        assert all(t == 0xAF or 0xC4 <= t <= 0xDB for t in letters), letters
-        n = len(letters)
-        assert GREEN_TILE0 + 2 * n <= 0xFD
-        tiles, names = [], b""
-        for set_, first in enumerate(sorted(LEAGUE_COLOURS)):
-            for t in letters:
-                src = FONT_A if t == 0xAF else FONT + 24 * (t - 0xC4)
-                img = np.zeros((8, 8), np.uint8)
-                for y in range(8):
-                    for x in range(8):
-                        b = 7 - x
-                        v = (rom[src + 2 * y] >> b & 1) | (rom[src + 2 * y + 1] >> b & 1) << 1 \
-                            | (rom[src + 16 + y] >> b & 1) << 2
-                        img[y, x] = v + first - 1 if v else 0
+        tiles, names, slots, first = [], b"", [], LEAGUE_TILE0
+        for row in rows:
+            letters = sorted({t for t in row if t != 0xFF})
+            assert all(t == 0xAF or 0xC4 <= t <= 0xDB for t in letters), letters
+            for cls in range(len(CLASS_COLOURS)):
+                tiles += [g.enc4(font_tile(rom, t, cls)) for t in letters]
+            names += bytes(first + letters.index(t) if t != 0xFF else 0xFF for t in row)
+            slots.append((first, len(letters)))
+            first += len(letters)
+        assert first <= LEAGUE_TILE_END, first
+        _league = (b"".join(tiles), names, slots)
+    return _league
+
+
+_league = None
+
+
+def font_tile(rom, t, cls):
+    """The game's font's tile t (BG $AF-$DB) in the class's colour: its colours 1 (black) and
+    2 (the highlight) kept, 3 and 4 (the body) -> 8 + 2 * class and the one after."""
+    assert 0xAF <= t <= 0xDB, hex(t)
+    src = FONT_A + 24 * (t - 0xAF)
+    img = np.zeros((8, 8), np.uint8)
+    for y in range(8):
+        for x in range(8):
+            b = 7 - x
+            v = (rom[src + 2 * y] >> b & 1) | (rom[src + 2 * y + 1] >> b & 1) << 1 \
+                | (rom[src + 16 + y] >> b & 1) << 2
+            assert v <= 4
+            img[y, x] = v if v < 3 else 8 + 2 * cls + v - 3
+    return img
+
+
+def class_font(rom=None):
+    """-> (each class's letters in its colour: six tiles a class, CLASS_SLOTS' order (a
+    five-letter name's sixth is the free tiles' fill, colour 1); the class table's new tile
+    numbers, 8 a class). Reads the game's own table, so it runs before the table is patched."""
+    global _class
+    if rom is not None:
+        t0 = g._rom_addr(CLASS_TABLE)
+        tiles, nums = [], []
+        for cls in range(len(CLASS_COLOURS)):
+            word = [rom[t0 + 16 * cls + 2 * i] for i in range(8)]
+            assert all(rom[t0 + 16 * cls + 2 * i + 1] == 0x08 for i in range(8))
+            letters = []
+            for t in word:
+                if t != 0xFF and t not in letters:
+                    letters.append(t)
+            assert len(letters) <= len(CLASS_SLOTS), word
+            for i in range(len(CLASS_SLOTS)):
+                img = font_tile(rom, letters[i], cls) if i < len(letters) else np.ones((8, 8), np.uint8)
                 tiles.append(g.enc4(img))
-            names += bytes(GREEN_TILE0 + n * set_ + letters.index(t) if t != 0xFF else 0xFF
-                           for row in rows for t in row)
-        _green = (b"".join(tiles), names)
-    return _green
+            nums.append(bytes(CLASS_SLOTS[letters.index(t)] if t != 0xFF else 0xFF for t in word))
+        _class = (b"".join(tiles), nums)
+    return _class
 
 
-_green = None
+_class = None
 
 
 def dim_hue_table():
@@ -566,6 +622,15 @@ def program(next_nmi, view_bank_code, get_car):
           "tset:", ("STA", "long", CHEAT_POS),
           "tdone:", ("PLP",), ("RTL",)]
     # unlocked (8-bit; carry = unlocked): the cheat, or Master cleared in all three leagues
+    # classmax (8-bit, in place of $03:87E7-$87FB): the class row's last class in $00 (and Y)
+    # and the league in X, as the game leaves them; MASTER with the cheat or the game's unlock
+    a += ["classmax:", ("LDX", "dp", 0x90),
+          ("LDA", "long", CHEAT), ("CMP", "imm", CHEAT_VALUE[0]), ("BNE", "cmgame"),
+          ("LDA", "long", CHEAT + 1), ("CMP", "imm", CHEAT_VALUE[1]), ("BEQ", "cm3"),
+          "cmgame:", ("db", bytes.fromhex("affa497f3f0d9c03df0d9c03")),   # the game's test (as above)
+          ("BEQ", "cm3"), ("LDA", "imm", 0x02), ("BRA", "cmset"),
+          "cm3:", ("LDA", "imm", 0x03),
+          "cmset:", ("STA", "dp", 0x00), ("TAY",), ("RTL",)]
     a += ["unlocked:", ("LDA", "long", CHEAT), ("CMP", "imm", CHEAT_VALUE[0]), ("BNE", "usave"),
           ("LDA", "long", CHEAT + 1), ("CMP", "imm", CHEAT_VALUE[1]), ("BEQ", "uyes"),
           "usave:", ("LDA", "long", MASTER), ("EOR", "long", MASTER_CHECK), ("CMP", "imm", 0xFF),
@@ -602,42 +667,94 @@ def program(next_nmi, view_bank_code, get_car):
           ("SEC",), ("RTS",),
           "dkn:", ("CLC",), ("RTS",)]
     # --- the car select's setup (in place of $5A = table[$52]), after the maps are decoded
-    # leagues (8-bit): the league menu's won leagues in gold (Master) or green (any class)
-    a += ["leagues:", ("LDA", "long", MASTER), ("EOR", "long", MASTER_CHECK), ("CMP", "imm", 0xFF),
-          ("BEQ", "lgok"), ("RTS",),
-          "lgok:"]
-    a += dma(bike.GREEN_TILES, BG_CHR + 16 * GREEN_TILE0, len(green_font()[0]))
+    # leagues (8-bit): each won league in its hardest class's colour (Master: the sedan's bit;
+    # Expert: Dinitial's; Standard: Bie-Bar's; any class: the bike's, CLEARED)
+    # (first, on any save: the classes' colours, and BEGINNER in its colour, the class name's
+    # first look: its letters into its slots and the table's words for it)
+    a += ["leagues:"]
     pal = {}
-    for first, (chosen, others) in LEAGUE_COLOURS.items():
+    for cls, (chosen, others) in enumerate(CLASS_COLOURS):
         for p, cols in ((2, chosen), (3, others)):
-            pal[16 * p + first] = 0                         # the font's 1: black
             for k, c in enumerate(cols):
-                pal[16 * p + first + 1 + k] = g.rgb15(tuple(v * 8 for v in c))
+                pal[16 * p + 8 + 2 * cls + k] = g.rgb15(tuple(v * 8 for v in c))
     for e, w in pal.items():
         a += [("LDA", "imm", w & 0xFF), ("STA", "long", 0x7E0500 + 2 * e),
               ("LDA", "imm", w >> 8), ("STA", "long", 0x7E0500 + 2 * e + 1)]
-    def row(k, src, done):
-        vram = 0x400 + LEAGUE_ROWS[k] * 32 + LEAGUE_COL
-        return [("LDA", "imm", 0x00), ("STA", "long", 0x002115),           # low bytes only
-                ("LDA", "imm", vram & 0xFF), ("STA", "long", 0x002116),
-                ("LDA", "imm", vram >> 8), ("STA", "long", 0x002117),
-                ("LDA", "imm", 0x00), ("STA", "long", 0x004300), ("LDA", "imm", 0x18), ("STA", "long", 0x004301),
-                ("LDA", "imm", src & 0xFF), ("STA", "long", 0x004302),
-                ("LDA", "imm", (src >> 8) & 0xFF), ("STA", "long", 0x004303),
-                ("LDA", "imm", src >> 16), ("STA", "long", 0x004304),
-                ("LDA", "imm", LEAGUE_LEN), ("STA", "long", 0x004305),
-                ("LDA", "imm", 0x00), ("STA", "long", 0x004306),
-                ("LDA", "imm", 0x01), ("STA", "long", 0x00420B), ("JMP", "abs", done)]
+    run = 32 * (len(CLASS_SLOTS) - 1)                       # $F9-$FD, then $DC
+    assert CLASS_SLOTS[:-1] == tuple(range(CLASS_SLOTS[0], CLASS_SLOTS[0] + len(CLASS_SLOTS) - 1))
+    a += dma(bike.CLASS_TILES, BG_CHR + 16 * CLASS_SLOTS[0], run)
+    a += dma(bike.CLASS_TILES + run, BG_CHR + 16 * CLASS_SLOTS[-1], 32)
+    a += dma(CLASS_TABLE, CLASS_MAP, 16)
+    a += [("LDA", "long", MASTER), ("EOR", "long", MASTER_CHECK), ("CMP", "imm", 0xFF),
+          ("BEQ", "lgok"), ("RTS",),
+          "lgok:"]
     for k in range(len(LEAGUE_ROWS)):
-        green = bike.GREEN_ROWS + LEAGUE_LEN * k
-        gold = green + LEAGUE_LEN * len(LEAGUE_ROWS)
-        a += [("LDA", "long", MASTER), ("AND", "imm", 0x01 << k), ("BEQ", f"lgg{k}")]
-        a += row(k, gold, f"lgn{k}")
-        a += [f"lgg{k}:", ("LDA", "long", MASTER), ("AND", "imm", 0x08 << k), ("BNE", f"lg{k}"),
-              ("JMP", "abs", f"lgn{k}"), f"lg{k}:"]
-        a += row(k, green, f"lgn{k}")
-        a += [f"lgn{k}:"]
+        a += [("LDX", "imm", 4 * k + 3), ("LDA", "long", MASTER), ("AND", "imm", 0x01 << k), ("BNE", f"lgo{k}"),
+              ("LDA", "long", EXPERT), ("EOR", "long", EXPERT_CHECK), ("CMP", "imm", 0xFF), ("BNE", f"lgs{k}"),
+              ("LDX", "imm", 4 * k + 2), ("LDA", "long", EXPERT), ("AND", "imm", 0x01 << k), ("BNE", f"lgo{k}"),
+              f"lgs{k}:", ("LDA", "long", STANDARD), ("EOR", "long", STANDARD_CHECK), ("CMP", "imm", 0xFF),
+              ("BNE", f"lgb{k}"),
+              ("LDX", "imm", 4 * k + 1), ("LDA", "long", STANDARD), ("AND", "imm", 0x01 << k), ("BNE", f"lgo{k}"),
+              f"lgb{k}:", ("LDX", "imm", 4 * k), ("LDA", "long", MASTER), ("AND", "imm", 0x08 << k),
+              ("BEQ", f"lgn{k}"),
+              f"lgo{k}:", ("JSR", "abs", "lgrow"),
+              f"lgn{k}:"]
     a += [("LDA", "imm", 0x80), ("STA", "long", 0x002115), ("RTS",)]
+    # lgrow (8-bit; X = row * 4 + class): the row's letters in the class's colour into its
+    # tiles, then its names' low bytes pointing at them
+    a += ["lgrow:", ("LDA", "imm", 0x80), ("STA", "long", 0x002115),
+          ("LDA", "longx", "lgtvl"), ("STA", "long", 0x002116), ("LDA", "longx", "lgtvh"), ("STA", "long", 0x002117),
+          ("LDA", "imm", 0x01), ("STA", "long", 0x004300), ("LDA", "imm", 0x18), ("STA", "long", 0x004301),
+          ("LDA", "longx", "lgtsl"), ("STA", "long", 0x004302), ("LDA", "longx", "lgtsh"), ("STA", "long", 0x004303),
+          ("LDA", "imm", bike.GREEN_TILES >> 16), ("STA", "long", 0x004304),
+          ("LDA", "longx", "lgtnl"), ("STA", "long", 0x004305), ("LDA", "longx", "lgtnh"), ("STA", "long", 0x004306),
+          ("LDA", "imm", 0x01), ("STA", "long", 0x00420B),
+          ("LDA", "imm", 0x00), ("STA", "long", 0x002115),            # the names: low bytes only
+          ("LDA", "longx", "lgmvl"), ("STA", "long", 0x002116), ("LDA", "longx", "lgmvh"), ("STA", "long", 0x002117),
+          ("LDA", "imm", 0x00), ("STA", "long", 0x004300), ("LDA", "imm", 0x18), ("STA", "long", 0x004301),
+          ("LDA", "longx", "lgmsl"), ("STA", "long", 0x004302), ("LDA", "longx", "lgmsh"), ("STA", "long", 0x004303),
+          ("LDA", "imm", bike.GREEN_ROWS >> 16), ("STA", "long", 0x004304),
+          ("LDA", "imm", LEAGUE_LEN), ("STA", "long", 0x004305), ("LDA", "imm", 0x00), ("STA", "long", 0x004306),
+          ("LDA", "imm", 0x01), ("STA", "long", 0x00420B), ("RTS",)]
+    # its tables, by row * 4 + class: the tiles' VRAM address, the letters' source and size;
+    # the names' VRAM address and source
+    _, _, slots = league_font()
+    ncls = len(CLASS_COLOURS)
+    assert ncls == 4
+    tv, ts, tn, mv, ms = [], [], [], [], []
+    done = 0
+    for k, (t0, n) in enumerate(slots):
+        for cls in range(ncls):
+            tv.append(BG_CHR + 16 * t0)
+            ts.append(bike.GREEN_TILES + 32 * (done + cls * n))
+            tn.append(32 * n)
+            mv.append(0x400 + LEAGUE_ROWS[k] * 32 + LEAGUE_COL)
+            ms.append(bike.GREEN_ROWS + LEAGUE_LEN * k)
+        done += ncls * n
+    assert all(x >> 16 == bike.GREEN_TILES >> 16 for x in ts) and all(x >> 16 == bike.GREEN_ROWS >> 16 for x in ms)
+    lo, hi = (lambda v: bytes(x & 0xFF for x in v)), (lambda v: bytes((x >> 8) & 0xFF for x in v))
+    a += ["lgtvl:", ("db", lo(tv)), "lgtvh:", ("db", hi(tv)), "lgtsl:", ("db", lo(ts)), "lgtsh:", ("db", hi(ts)),
+          "lgtnl:", ("db", lo(tn)), "lgtnh:", ("db", hi(tn)), "lgmvl:", ("db", lo(mv)), "lgmvh:", ("db", hi(mv)),
+          "lgmsl:", ("db", lo(ms)), "lgmsh:", ("db", hi(ms))]
+    # --- the class changed (in place of $03:89C4's start; 8-bit after): the game's queue entry
+    # for the class's words, and two more for its letters in its colour ($F9-$FD, $DC). Leaves
+    # DB 0, as the game's MVN did.
+    ents = b""
+    for cls in range(len(CLASS_COLOURS)):
+        src = bike.CLASS_TILES + 6 * 32 * cls
+        for vram, s, size in ((CLASS_MAP, CLASS_TABLE + 16 * cls, 16),
+                              (BG_CHR + 16 * CLASS_SLOTS[0], src, run),
+                              (BG_CHR + 16 * CLASS_SLOTS[-1], src + run, 32)):
+            ents += vram.to_bytes(2, "little") + (s & 0xFFFF).to_bytes(2, "little") + bytes([s >> 16, 0]) \
+                + size.to_bytes(2, "little")
+    a += ["clsq:", ("PHP",), ("SEP", "imm", 0x30), ("LDA", "imm", 0x00), ("PHA",), ("PLB",),
+          ("LDA", "dp", 0x5A), ("AND", "imm", 0x03), ("TAX",), ("LDA", "longx", "cls24"), ("TAX",),
+          ("LDY", "imm", 0x00),
+          "clsl:", ("LDA", "longx", "clsent"), ("STA", "absy", 0x0420), ("INX",), ("INY",),
+          ("CPY", "imm", 24), ("BNE", "clsl"),
+          ("LDA", "imm", 0x03), ("STA", "dp", 0x9F),
+          ("PLP",), ("RTL",),
+          "cls24:", ("db", bytes([0, 24, 48, 72])), "clsent:", ("db", ents)]
     a += ["setup:", ("PHP",), ("SEP", "imm", 0x30),
           ("LDA", "imm", 0x00), ("STA", "long", SEDAN), ("STA", "long", HUE_DIRTY),
           ("STA", "long", FLY), ("STA", "long", BIKE), ("STA", "long", ARROW_PEND),
@@ -1040,8 +1157,13 @@ def write_data(rom):
     a = g._rom_addr(bike.ARROWS)
     rom[a:a + 32] = g.enc4(t)
     rom[a + 0x20:a + 0x26] = b"".join(w.to_bytes(2, "little") for w in (ARROW_TILE, 0x00FF, 0x8000 | ARROW_TILE))
-    gt, gn = green_font(rom)
-    for addr, data in ((bike.GREEN_TILES, gt), (bike.GREEN_ROWS, gn)):
+    lt, ln, _ = league_font(rom)
+    ct, cn = class_font(rom)
+    t0 = g._rom_addr(CLASS_TABLE)
+    for cls, nums in enumerate(cn):
+        for i, t in enumerate(nums):
+            rom[t0 + 16 * cls + 2 * i] = t
+    for addr, data in ((bike.GREEN_TILES, lt), (bike.GREEN_ROWS, ln), (bike.CLASS_TILES, ct)):
         d = g._rom_addr(addr)
         assert set(rom[d:d + len(data)]) == {0xFF}
         rom[d:d + len(data)] = data
@@ -1104,6 +1226,8 @@ def apply(rom, log=print):
     # the Master ending
     _hook(rom, HOOK_MASTER, jml("master") + bytes([0xEA] * 4))
     _hook(rom, HOOK_CLEARED, jml("cleared"))
+    _hook(rom, HOOK_CLASS, jsl("clsq") + bytes([0x60]))              # JSL clsq; RTS
+    _hook(rom, HOOK_CLASS_MAX, jsl("classmax") + bytes([0xEA] * (len(HOOK_CLASS_MAX[2]) - 4)))
     for h in HOOK_TRAFFIC_PAL:                  # the generic cars' palettes in turn
         _hook(rom, h, jsl("trafpal"))
     # the driver sprite's car: Bie-Bar's table (the reader's JSL, then AND #3 -> #7)

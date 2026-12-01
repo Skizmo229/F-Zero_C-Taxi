@@ -8,6 +8,12 @@ each league's five races to play each song once, so the course plan below was re
 - Way Down the Line is song 13 (Death Wind I, II, White Land I).
 - Inner Logic is song 16 (Silence, White Land II, Fire Field).
 
+**2026-11-30:** Inner Logic moved to the title (song 4: the title and the Expert credits; the
+records screen after a league asks for 4 now, while the results after each race keep the
+game's own song 5), Change the World to practice only (song 15, without bars 118-149), and
+**Don't Pick It Up** (The Offspring, gerth's VGMusic MIDI) took song 16. The user picked it from
+fast Offspring and Bad Religion songs with complete MIDIs in the music project's library.
+
 The game's own themes for songs 9-17 are gone, and their sound RAM is shared. See README.md's
 music section and `tools/ct_songs.py`. The rest of this file is the research as it was written
 before the port. Two things in it were corrected afterwards: the Them and Us guitar note, and

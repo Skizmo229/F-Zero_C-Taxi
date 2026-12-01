@@ -21,10 +21,11 @@ How it fits into F-Zero (traced in Mesen):
 * The race: $00:F7E1 (JSR $F7E0 when a race starts, in every mode) reads the course's song
   from ROM $03:9E68 by $0AD8 and uploads stream 9 * n ($02:CB00 + 9n puts 8 + n in $07FE).
   The hook returns the picked song's 9 * n instead when there is a pick.
-* Change the World is song 4, but a race can't play song 4: the driver keeps the number it
-  plays in $04 and treats sound effects differently while it is 0, 4 or 5 (the menus'
-  songs, $1613). So practice plays it as song 15, which no course uses: ct_songs.ALIASES
-  points song 15's table entry at Change the World.
+* Change the World is song 15, which no course uses: practice is the only place it plays.
+  (It was the title's song 4 until 30 Nov 2026, and a race can't play song 4: the driver
+  keeps the number it plays in $04 and treats sound effects differently while it is 0, 4 or
+  5, the menus' songs, $1613. Inner Logic, the title's song now, isn't in this list for the
+  same reason.)
 * State: $7E:FFF0 the pick (0 = the course's own song, else its index + 1), $FFF1 the song
   previewing, $FFF2 the preview's step, $FFF3 the frame counter last seen. $7E:8000-$7F:2FFF
   stays zero through the title, practice and its races (Mesen WRAM dumps). Not $7E:1F8C-:
@@ -37,6 +38,7 @@ CODE_BANK, CODE_ADDR = 0x13, 0x9000
 NAMES_ADDR = 0x9400                     # one 256-byte page of OAM entries per song
 
 PICK, PLAYING, STEP, SEEN = 0x7EFFF0, 0x7EFFF1, 0x7EFFF2, 0x7EFFF3
+CAB_FRAME = 0x3E8000                    # cab_demo.FRAME (COURSE SELECT's eighth entry)
 COURSE = 0x7E0AD8                       # the game's course index on COURSE SELECT and after
 SONG_TABLE_ROM = 0x039E68               # $03:9E68: course -> song - 8
 RTL_BYTE = 0x8159                       # an RTL ($6B) in bank 0
@@ -47,9 +49,9 @@ NAME_Y, NAME_PAL = 116, 3
 
 # (song number played in a race, name); the order left and right step through
 SONGS = [(8, "ALL I WANT"), (9, "THEM AND US"), (12, "TEN IN 2010"), (13, "WAY DOWN THE LINE"),
-         (16, "INNER LOGIC"), (15, "CHANGE THE WORLD")]
+         (16, "DON'T PICK IT UP"), (15, "CHANGE THE WORLD")]
 # the course table's values (song - 8) -> index in SONGS (aliases: 10 -> 12, 11 -> 16, 14 -> 13,
-# 15 -> Change the World, 17 -> 13)
+# 17 -> 13; 15 is Change the World's own)
 N_TO_INDEX = [0, 1, 2, 4, 2, 3, 3, 5, 4, 3]
 
 HOOK_SELECT = (0x00, 0x8B1D, bytes.fromhex("6446206c8b"))                 # STZ $46 / JSR $8B6C
@@ -96,6 +98,7 @@ def program():
           ("LDA", "abs", 0x0410), ("AND", "imm", 0x03), ("STA", "abs", 0x0410)] + \
          [("STZ", "abs", 0x0411 + i) for i in range(6)] + \
          [("LDA", "abs", 0x0417), ("AND", "imm", 0xFC), ("STA", "abs", 0x0417),
+          ("JSL", "long", CAB_FRAME),         # cab_demo.py: 8. CAB DEMO's name and racer
           ("PLB",), ("PLP",),
           # PUSH SELECT, as the code we replaced did, returning through an RTL in bank 0
           ("PEA", "abs", RTL_BYTE - 1), ("JML", "long", DRAW_PROMPT)]
@@ -119,7 +122,7 @@ def name_page(name):
         if c == " ":
             continue
         t, x = st.GLYPHS[c], x0 + 8 * i
-        for dy, tt in ((0, t), (8, t + 16)):
+        for dy, tt in st.glyph_halves(t):
             out += bytes([x, NAME_Y + dy, tt & 0xFF, 0x30 | NAME_PAL << 1 | tt >> 8])
     assert len(out) <= NAME_ENTRIES * 4, name
     out += bytes([0, 0xF0, 0, 0]) * ((NAME_ENTRIES * 4 - len(out)) // 4)
